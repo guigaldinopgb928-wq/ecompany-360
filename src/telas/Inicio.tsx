@@ -1,0 +1,269 @@
+import { useMemo, useRef, useState } from "react";
+import { useApp } from "../Contexto";
+import { MODULO } from "../nucleo/acesso";
+import { perguntar, SUGESTOES, type Resposta } from "../nucleo/assistente";
+import { dataCurta, deISO, diasEntre, mesDe, numero, reais0, somarDias, variacao } from "../nucleo/base";
+import { periodo, resumoVendas, seriePorDia } from "../nucleo/calculos";
+import * as repo from "../nucleo/repo";
+import { tarefasDoDia, trabalhoDasAutomacoes } from "../nucleo/tarefas";
+import { Aviso, Cabecalho, Cartao, Delta, Kpi, Progresso } from "../ui/Comuns";
+import { GraficoLinha } from "../ui/Graficos";
+import { Icone } from "../ui/Icone";
+
+function saudacao() {
+  const h = new Date().getHours();
+  return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+}
+
+export function Hoje() {
+  const { b, hoje, loja, usuario, pode, edita, ir, avisar, registrar } = useApp();
+  const decisoes = repo.decisoes(loja.id);
+  const tarefas = useMemo(() => tarefasDoDia(b, hoje), [b, hoje]).filter((t) => pode(t.modulo) === "editar" || pode(t.modulo) === "ver");
+  const abertas = tarefas.filter((t) => !decisoes[t.id]);
+  const feitas = tarefas.filter((t) => decisoes[t.id]);
+  const vHoje = resumoVendas(b, { de: hoje, ate: hoje });
+  const ontem = somarDias(hoje, -1);
+  const vOntem = resumoVendas(b, { de: ontem, ate: ontem });
+  const media7 = resumoVendas(b, { de: somarDias(hoje, -8), ate: somarDias(hoje, -2) }).faturamento / 7;
+  const inicioMes = `${mesDe(hoje)}-01`;
+  const vMes = resumoVendas(b, { de: inicioMes, ate: hoje });
+  const diasMes = new Date(deISO(hoje).getFullYear(), deISO(hoje).getMonth() + 1, 0).getDate();
+  const projecao = (vMes.faturamento / (diasEntre(inicioMes, hoje) + 1)) * diasMes;
+  const p30 = periodo(hoje, 30);
+  const serie = seriePorDia(b, p30);
+  const trabalho = trabalhoDasAutomacoes(b, hoje).filter((t) => pode(t.modulo) === "editar" || pode(t.modulo) === "ver");
+  const primeiroNome = usuario.nome.split(" ")[0];
+
+  const decidir = (id: string, status: "aprovada" | "recusada") => {
+    const t = tarefas.find((x) => x.id === id)!;
+    let msg = status === "recusada" ? "Sugestão descartada. Ela não volta hoje." : "Aprovado.";
+    if (status === "aprovada" && t.efeito) msg = t.efeito(loja.id);
+    repo.decidir(loja.id, id, { status, quando: new Date().toISOString(), por: usuario.nome });
+    registrar(`${status === "aprovada" ? "Aprovou" : "Recusou"}: ${t.titulo}`, t.modulo);
+    avisar(msg);
+  };
+
+  return (
+    <>
+      <Cabecalho
+        titulo={`${saudacao()}, ${primeiroNome}`}
+        frase={`${loja.nome}, ${dataCurta(hoje)}. ${abertas.length ? `As automações deixaram ${abertas.length} ${abertas.length === 1 ? "coisa pronta" : "coisas prontas"} para você decidir.` : "Nada esperando a sua decisão agora."}`}
+      />
+      <div className="grade g4 kpis">
+        <Cartao>
+          <Kpi rotulo="Vendido hoje, até agora" valor={reais0(vHoje.faturamento)} det={`${vHoje.pedidos} pedidos`} />
+        </Cartao>
+        <Cartao>
+          <Kpi rotulo="Ontem" valor={reais0(vOntem.faturamento)} delta={<Delta v={variacao(vOntem.faturamento, media7)} />} det="contra a média de 7 dias" />
+        </Cartao>
+        <Cartao>
+          <Kpi rotulo="No mês" valor={reais0(vMes.faturamento)} det={`meta de ${reais0(loja.metaMensal)} · projeção ${reais0(projecao)}`} extra={<Progresso valor={vMes.faturamento / loja.metaMensal} menta={projecao >= loja.metaMensal} />} />
+        </Cartao>
+        <Cartao>
+          <Kpi rotulo="Ticket médio do mês" valor={reais0(vMes.ticket)} det={`${numero(vMes.pedidos)} pedidos · ${vMes.novos} clientes novos`} />
+        </Cartao>
+      </div>
+
+      <div className="grade g-2-1 mt">
+        <Cartao titulo="Para você decidir" sub="Cada item diz o porquê. Nada vai para o cliente sem a sua aprovação.">
+          {!abertas.length && <p className="sub">Tudo resolvido por hoje.</p>}
+          <ul>
+            {abertas.map((t) => {
+              const mod = MODULO[t.modulo];
+              const pode = edita(t.modulo);
+              return (
+                <li className="tarefa" key={t.id}>
+                  <span className="bola">
+                    <Icone nome={mod?.icone ?? "info"} />
+                  </span>
+                  <div>
+                    <b>{t.titulo}</b>
+                    <p>{t.porque}</p>
+                    {t.impacto && (
+                      <div className="imp">
+                        <span className="etq azul">{t.impacto}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="botoes">
+                    {t.tipo === "aprovar" && pode ? (
+                      <>
+                        <button className="btn menta pq" onClick={() => decidir(t.id, "aprovada")}>
+                          {t.acao}
+                        </button>
+                        <button className="btn fantasma pq" onClick={() => decidir(t.id, "recusada")}>
+                          Agora não
+                        </button>
+                      </>
+                    ) : (
+                      <button className="btn claro pq" onClick={() => ir(t.modulo)}>
+                        {t.tipo === "aprovar" ? "Ver" : t.acao}
+                        <Icone nome="seta" className="p" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {feitas.length > 0 && (
+            <details style={{ marginTop: 12 }}>
+              <summary className="sub" style={{ cursor: "pointer" }}>
+                Resolvido hoje ({feitas.length})
+              </summary>
+              <ul>
+                {feitas.map((t) => (
+                  <li className="tarefa feita" key={t.id}>
+                    <span className="bola">
+                      <Icone nome={decisoes[t.id].status === "aprovada" ? "check" : "x"} />
+                    </span>
+                    <div>
+                      <b>{t.titulo}</b>
+                      <p>
+                        {decisoes[t.id].status === "aprovada" ? "Aprovado" : "Recusado"} por {decisoes[t.id].por}
+                      </p>
+                    </div>
+                    <span />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </Cartao>
+        <div className="grade" style={{ alignContent: "start" }}>
+          {trabalho.length > 0 && (
+            <Cartao escuro titulo="Trabalhando pela loja" sub="O que as automações fizeram nos últimos 30 dias">
+              <ul className="lista-linhas">
+                {trabalho.map((t) => (
+                  <li key={t.rotulo} style={{ borderColor: "rgba(255,255,255,.1)" }}>
+                    <span className="kpi">
+                      <span className="val" style={{ fontSize: 28 }}>
+                        {numero(t.valor)}
+                      </span>
+                    </span>
+                    <span className="cresce">
+                      <span style={{ color: "rgba(255,255,255,.75)" }}>{t.rotulo}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Cartao>
+          )}
+          <Cartao titulo="Vendas dos últimos 30 dias" sub={`${reais0(resumoVendas(b, p30).faturamento)} no período`}>
+            <GraficoLinha rotulos={serie.map((s) => dataCurta(s.data))} series={[{ nome: "Faturamento", valores: serie.map((s) => s.valor) }]} formato={reais0} altura={200} />
+          </Cartao>
+        </div>
+      </div>
+    </>
+  );
+}
+
+type Msg = { de: "voce" | "e"; texto: string[]; r?: Resposta };
+
+export function Assistente() {
+  const { b, hoje, ir, pode, loja } = useApp();
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [texto, setTexto] = useState("");
+  const [pensando, setPensando] = useState(false);
+  const fim = useRef<HTMLDivElement>(null);
+  const [fonte, setFonte] = useState<"ia" | "calculo" | null>(null);
+
+  const enviar = async (q: string) => {
+    const pergunta = q.trim();
+    if (!pergunta || pensando) return;
+    setTexto("");
+    setMsgs((m) => [...m, { de: "voce", texto: [pergunta] }]);
+    setPensando(true);
+    const r = await perguntar(pergunta, b, hoje);
+    setFonte(r.fonte);
+    setPensando(false);
+    setMsgs((m) => [...m, { de: "e", texto: r.texto, r }]);
+    setTimeout(() => fim.current?.scrollIntoView({ behavior: "smooth", block: "end" }), 50);
+  };
+
+  return (
+    <>
+      <Cabecalho titulo="Assistente E" frase={`Pergunte sobre a ${loja.nome} do jeito que perguntaria para um sócio. A resposta vem com os números e o caminho para agir.`} />
+      {fonte !== "ia" && (
+        <Aviso amarelo icone="info">
+          Nesta demonstração a IA está desligada: as respostas são calculadas pelo sistema, com as mesmas contas das telas. Com a chave da IA configurada na hospedagem, a conversa fica livre e o assistente usa os mesmos dados.
+        </Aviso>
+      )}
+      <div className="grade g-2-1">
+        <Cartao>
+          <div className="chat" style={{ minHeight: 320 }}>
+            {!msgs.length && (
+              <div className="vazio" style={{ textAlign: "left", padding: "8px 0 20px" }}>
+                <p style={{ fontSize: 16, color: "var(--ink)" }}>Comece por uma destas, ou escreva a sua:</p>
+              </div>
+            )}
+            {msgs.map((m, i) =>
+              m.de === "voce" ? (
+                <div key={i} className="msg ia" style={{ background: "var(--navy)", color: "#fff" }}>
+                  {m.texto[0]}
+                </div>
+              ) : (
+                <div key={i} className="msg cliente" style={{ maxWidth: "92%" }}>
+                  {m.texto.map((t, j) => (
+                    <p key={j} style={{ marginTop: j ? 10 : 0 }}>
+                      {t}
+                    </p>
+                  ))}
+                  {m.r?.numeros && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+                      {m.r.numeros.map((n) => (
+                        <span key={n.rotulo} className="etq azul">
+                          {n.rotulo}: {n.valor}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {m.r?.links && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+                      {m.r.links
+                        .filter((l) => pode(l.modulo) !== "sem-permissao")
+                        .map((l) => (
+                          <button key={l.modulo} className="btn claro pq" onClick={() => ir(l.modulo)}>
+                            {l.rotulo}
+                            <Icone nome="seta" className="p" />
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                  <small>{m.r?.fonte === "ia" ? "Resposta da IA" : "Calculado pelo sistema com os dados da loja"}</small>
+                </div>
+              ),
+            )}
+            {pensando && <div className="msg cliente">Olhando os números…</div>}
+            <div ref={fim} />
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              enviar(texto);
+            }}
+            style={{ display: "flex", gap: 10, marginTop: 18 }}
+          >
+            <label className="campo" style={{ flex: 1 }}>
+              <span className="oculto">Sua pergunta</span>
+              <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Ex.: vou bater a meta do mês?" maxLength={1200} />
+            </label>
+            <button className="btn menta" disabled={!texto.trim() || pensando}>
+              <Icone nome="enviar" className="p" />
+              Perguntar
+            </button>
+          </form>
+        </Cartao>
+        <Cartao titulo="Perguntas que ele responde">
+          <div style={{ display: "grid", gap: 8 }}>
+            {SUGESTOES.map((s) => (
+              <button key={s} className="btn claro" style={{ justifyContent: "flex-start", whiteSpace: "normal", textAlign: "left" }} onClick={() => enviar(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </Cartao>
+      </div>
+    </>
+  );
+}

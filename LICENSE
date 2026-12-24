@@ -1,0 +1,16 @@
+Copyright (c) 2026 E-Company. Todos os direitos reservados.
+
+O código está público para consulta, como portfólio. Ele não é de código aberto:
+nenhuma parte pode ser copiada, modificada, distribuída ou usada comercialmente
+sem autorização prévia por escrito do titular.
+
+Os dados da demonstração (lojas, pessoas, produtos, pedidos, conversas e empresas)
+são fictícios. Qualquer semelhança com pessoas ou empresas reais é coincidência.
+
+Componentes de terceiros são usados sob suas próprias licenças:
+- React e React DOM: MIT
+- Vite e @vitejs/plugin-react: MIT
+- TypeScript: Apache-2.0
+- Vitest e happy-dom: MIT
+- @anthropic-ai/sdk: Apache-2.0
+- Fontes Inter e Inter Tight (Google Fonts): SIL Open Font License 1.1
