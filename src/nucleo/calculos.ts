@@ -317,7 +317,22 @@ export function lucroPorProduto(b: Banco, p: Periodo) {
 
 // ---------- caixa ----------
 
+/** Loja de verdade: o que já entrou e saiu, mais o acerto com o saldo do banco. Conta vencida e não paga pesa já no primeiro dia. */
+function saldoReal(b: Banco, hoje: string, dias: number) {
+  const mais = (l: Banco["lancamentos"][number]) => (l.tipo === "entrada" ? l.valor : -l.valor);
+  const abertos = b.lancamentos.filter((l) => !l.pagoEm);
+  let saldo = saldoHoje(b, hoje);
+  return Array.from({ length: dias + 1 }, (_, i) => {
+    const d = somarDias(hoje, i);
+    saldo += soma(abertos.filter((l) => (i ? l.vencimento === d : l.vencimento <= d)), mais);
+    return { data: d, valor: arred(saldo) };
+  });
+}
+/** Quanto a loja tem agora, pelo que foi lançado como pago ou recebido. */
+export const saldoHoje = (b: Banco, hoje: string) => arred((b.loja.saldoAjuste ?? 0) + soma(b.lancamentos.filter((l) => l.pagoEm && l.pagoEm <= hoje), (l) => (l.tipo === "entrada" ? l.valor : -l.valor)));
+
 export function saldoProjetado(b: Banco, hoje: string, dias = 30) {
+  if (!b.loja.ficticia) return saldoReal(b, hoje, dias);
   const pagos = b.lancamentos.filter((l) => l.pagoEm && l.pagoEm <= hoje);
   let saldo = 18000 + soma(pagos.filter((l) => l.pagoEm! >= somarDias(hoje, -60)), (l) => (l.tipo === "entrada" ? l.valor : -l.valor)) * 0.25;
   saldo = Math.max(9000, saldo);

@@ -243,9 +243,12 @@ export function Estrelas({ nota }: { nota: number }) {
   );
 }
 
+/** Um nome que comece com "=" viraria fórmula ao abrir no Excel. */
+const semFormula = (c: string | number) => (typeof c === "string" && /^(?:[=@\t]|[+-](?![\d\s().,-]*$))/.test(c) ? `'${c}` : String(c));
+
 /** Baixa uma lista como CSV (separador ;, para abrir direto no Excel em português). */
 export function baixarCsv(nome: string, linhas: (string | number)[][]) {
-  const txt = linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const txt = linhas.map((l) => l.map((c) => `"${semFormula(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["\ufeff" + txt], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;

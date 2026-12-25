@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { acesso, type Acesso, type Usuario } from "./nucleo/acesso";
 import { hojeISO } from "./nucleo/base";
+import { atualizar, definirAvisos, salvando } from "./nucleo/remoto";
 import * as repo from "./nucleo/repo";
 import type { Banco, Loja } from "./nucleo/tipos";
 import { Icone } from "./ui/Icone";
@@ -18,6 +19,8 @@ type Ctx = {
   registrar: (acao: string, modulo?: string) => void;
   trocarLoja: (id: string) => void;
   sair: () => void;
+  /** sistema de verdade (com login), e não a demonstração */
+  real: boolean;
 };
 
 const C = createContext<Ctx | null>(null);
@@ -54,6 +57,20 @@ export function ProvedorApp({ usuario, lojaId, children, trocarLoja, sair }: { u
     return () => removeEventListener("hashchange", f);
   }, []);
   useEffect(() => {
+    if (!repo.real()) return;
+    definirAvisos(setToast, sair);
+    const novidades = () => document.visibilityState === "visible" && void atualizar().catch(() => {});
+    const t = setInterval(novidades, 45_000);
+    document.addEventListener("visibilitychange", novidades);
+    const fechando = (e: BeforeUnloadEvent) => salvando() && e.preventDefault(); // ainda há gravação a caminho do servidor
+    addEventListener("beforeunload", fechando);
+    return () => {
+      clearInterval(t);
+      removeEventListener("beforeunload", fechando);
+      document.removeEventListener("visibilitychange", novidades);
+    };
+  }, []);
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 5200);
     return () => clearTimeout(t);
@@ -64,7 +81,7 @@ export function ProvedorApp({ usuario, lojaId, children, trocarLoja, sair }: { u
     setModulo(m);
     window.scrollTo({ top: 0 });
   }, []);
-  const registrar = useCallback((acao: string, mod?: string) => repo.registrar({ usuario: usuario.nome, loja: loja.nome, acao, modulo: mod ?? modulo }), [usuario.nome, loja.nome, modulo]);
+  const registrar = useCallback((acao: string, mod?: string) => repo.registrar({ usuario: usuario.nome, loja: loja.id, acao, modulo: mod ?? modulo }), [usuario.nome, loja.id, modulo]);
 
   const ctx: Ctx = {
     usuario,
@@ -79,6 +96,7 @@ export function ProvedorApp({ usuario, lojaId, children, trocarLoja, sair }: { u
     registrar,
     trocarLoja,
     sair,
+    real: repo.real(),
   };
   return (
     <C.Provider value={ctx}>

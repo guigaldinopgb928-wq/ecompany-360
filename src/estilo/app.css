@@ -128,6 +128,7 @@ img, svg { display: block; }
 .cab p { color: var(--ink-2); margin-top: 10px; max-width: 64ch; font-size: 15.5px; }
 .cab .acoes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .faixa-aviso { display: flex; gap: 12px; align-items: flex-start; background: var(--info-bg); border: 1px solid #cddcff; color: #18336f; padding: 12px 14px; border-radius: 14px; font-size: 14px; margin-bottom: 20px; }
+.grade + .faixa-aviso { margin-top: clamp(12px, 1.4vw, 20px); }
 .faixa-aviso.amarela { background: #fff6dd; border-color: #f1dc9c; color: #5d4300; }
 
 /* ---------- botões e campos ---------- */
@@ -249,6 +250,7 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
 @keyframes entra { from { transform: translateX(40px); opacity: 0; } }
 
 .aviso-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; background: var(--navy); color: #fff; padding: 13px 18px; border-radius: 14px; font-size: 14px; box-shadow: 0 18px 40px -14px rgba(4, 13, 39, 0.6); max-width: min(560px, calc(100vw - 32px)); display: flex; gap: 10px; align-items: flex-start; animation: sobe 0.3s var(--ease); }
+body:has(.gaveta) .aviso-toast { bottom: 92px; }
 .aviso-toast .icone { color: var(--mint); margin-top: 1px; }
 @keyframes sobe { from { transform: translate(-50%, 16px); opacity: 0; } }
 
@@ -321,6 +323,25 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
 .entrada .pilares { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
 .entrada .pilares span { border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.05); border-radius: 99px; padding: 6px 12px; font-size: 13px; color: rgba(255, 255, 255, 0.85); }
 .entrada .nota-demo { margin-top: 30px; font-size: 13px; color: rgba(255, 255, 255, 0.6); max-width: 52ch; }
+.entrada .entrar-conta { margin-top: 28px; }
+.entrada-grade.conta { align-items: center; min-height: calc(100dvh - 2 * clamp(24px, 5vw, 64px)); }
+.perfis.conta, .perfis.conta form { display: grid; gap: 14px; align-content: start; }
+.perfis.conta { max-width: 480px; width: 100%; justify-self: end; }
+.perfis.conta h2 { font-size: 22px; margin: 0; color: #fff; }
+.perfis.conta p { font-size: 14.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.75); margin: 0; }
+.perfis.conta .miudo { font-size: 13px; color: rgba(255, 255, 255, 0.6); }
+.perfis.conta .campo { color: rgba(255, 255, 255, 0.85); }
+.perfis.conta .campo small { color: rgba(255, 255, 255, 0.6); }
+.perfis.conta .btn { justify-content: center; }
+.perfis.conta .erro { color: #ffd0cf; }
+.erro { color: var(--bad); font-size: 14px; }
+.form-senha { display: grid; gap: 14px; }
+.link-claro { background: none; border: 0; padding: 6px 0; font: inherit; font-size: 13.5px; color: rgba(255, 255, 255, 0.72); text-decoration: underline; text-underline-offset: 3px; justify-self: start; text-align: left; cursor: pointer; }
+.link-claro:hover { color: #fff; }
+.recado { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+.recado .cartao { width: min(680px, 100%); }
+.recado h1 { font-size: 28px; }
+.recado .sub { margin: 8px 0 18px; }
 .perfis { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 26px; padding: clamp(16px, 2vw, 24px); backdrop-filter: blur(10px); }
 .perfis h2 { font-size: 15px; font-weight: 650; color: rgba(255, 255, 255, 0.9); margin-bottom: 4px; }
 .perfis > p { font-size: 13px; color: rgba(255, 255, 255, 0.6); margin-bottom: 16px; }
@@ -341,10 +362,12 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
 }
 @media (max-width: 900px) {
   .app { grid-template-columns: minmax(0, 1fr); }
-  .lateral { position: fixed; z-index: 70; left: 0; top: 0; bottom: 0; width: min(300px, 86vw); transform: translateX(-104%); transition: transform 0.28s var(--ease); box-shadow: 30px 0 60px -20px rgba(0, 0, 0, 0.5); }
-  .app.menu-aberto .lateral { transform: none; }
+  .lateral { position: fixed; z-index: 70; left: 0; top: 0; bottom: 0; width: min(300px, 86vw); transform: translateX(-104%); transition: transform 0.28s var(--ease); }
+  .app.menu-aberto .lateral { transform: none; box-shadow: 30px 0 60px -20px rgba(0, 0, 0, 0.5); }
   .btn-menu { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line-2); background: #fff; }
   .entrada-grade { grid-template-columns: minmax(0, 1fr); }
+  .entrada-grade.conta { min-height: 0; }
+  .perfis.conta { justify-self: stretch; max-width: none; }
   .bloqueio { grid-template-columns: minmax(0, 1fr); }
   .funil .etapa { grid-template-columns: 110px 1fr 64px; gap: 8px; }
 }
@@ -358,6 +381,9 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
   .tarefa .botoes { grid-column: 1 / -1; justify-content: flex-start; }
   .tarefa .bola { width: 34px; height: 34px; }
   .cab h1 { font-size: 30px; }
+  .lista-linhas li { flex-wrap: wrap; }
+  .lista-linhas li > .cresce { flex-basis: 60%; }
+  .tabela th:first-child, .tabela td:first-child { min-width: 132px; }
   body { font-size: 14.5px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -398,3 +424,27 @@ table.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
   .caixa-entrada { grid-template-columns: minmax(0, 1fr); }
   .caixa-entrada .lista-conv { max-height: 300px; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* ---------- cadastros e planilhas ---------- */
+.campo small, .lista-linhas small { font-weight: 400; }
+.campo-sim { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink); }
+.campo-sim input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--good); flex: none; }
+.campo-sim small { display: block; color: var(--ink-3); font-size: 13px; margin-top: 2px; }
+.escolher { position: relative; }
+.escolher ul { border: 1px solid var(--line-2); border-radius: 12px; margin-top: 6px; overflow: hidden; background: #fff; }
+.escolher li + li { border-top: 1px solid var(--line); }
+.escolher li.sub { padding: 10px 12px; font-weight: 400; }
+.escolher li button { width: 100%; text-align: left; background: none; border: 0; padding: 9px 12px; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+.escolher li button:hover, .escolher li button:focus-visible { background: #f3f6ff; }
+.escolher li button span { color: var(--ink-3); font-size: 12.5px; font-weight: 400; text-align: right; }
+.escolhido { display: flex; gap: 10px; align-items: center; min-height: 42px; color: var(--ink); font-size: 14.5px; }
+.escolhido .btn { margin-left: auto; }
+.colunas-csv li { padding: 8px 0; }
+.colunas-csv select { width: 46%; max-width: 220px; }
+.resumo-csv { background: #f3f6ff; border-radius: 14px; padding: 14px 16px; display: grid; gap: 6px; font-size: 14.5px; }
+.resumo-csv summary { cursor: pointer; font-size: 13.5px; color: var(--ink-2); }
+
+/* pedido lançado à mão */
+.item-pedido { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.linha-item { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.linha-item input { width: 100%; min-width: 0; }

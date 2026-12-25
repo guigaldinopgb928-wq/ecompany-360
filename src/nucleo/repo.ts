@@ -1,14 +1,17 @@
-// Repositório da demonstração: o banco de cada loja nasce da semente e recebe por cima
-// as alterações feitas na tela (guardadas neste navegador como uma lista de mudanças).
-// A troca por um banco de verdade acontece aqui: as telas só conhecem obter/criar/alterar/remover.
+// Onde as telas leem e gravam. Há dois modos, com as mesmas funções:
+//  - demonstração: o banco de cada loja nasce da semente e as alterações ficam neste navegador;
+//  - sistema de verdade (com login): os dados vêm do servidor e voltam para ele (remoto.ts).
 
-import { hojeISO } from "./base";
+import { hojeISO, usarDataReal } from "./base";
+import type { Mudanca } from "./regras";
+import * as remoto from "./remoto";
 import { gerarBanco, lojasDemo } from "./semente";
 import type { Banco, Colecao, Loja, Registro } from "./tipos";
 
 const PREFIXO = "e360:v1:";
 
-type Mudanca = { c: Colecao; op: "criar" | "alterar" | "remover"; id: string; dados?: Record<string, unknown> };
+/** Está no sistema de verdade (com login)? */
+export const real = () => remoto.estado() !== null;
 
 const cache = new Map<string, Banco>();
 let versao = 0;
@@ -41,18 +44,24 @@ function aplicar(b: Banco, m: Mudanca) {
   const lista = b[m.c] as any[];
   const i = lista.findIndex((x) => chaveDe(m.c, x) === m.id);
   if (m.op === "criar") {
-    if (i < 0) lista.unshift({ ...m.dados });
+    if (i < 0) m.c === "pedidos" ? lista.push({ ...m.dados }) : lista.unshift({ ...m.dados }); // pedido segue a ordem das datas
   } else if (m.op === "alterar") {
-    if (i >= 0) lista[i] = { ...lista[i], ...m.dados };
+    if (i < 0) return;
+    const novo = { ...lista[i], ...m.dados };
+    for (const [k, v] of Object.entries(m.soma ?? {})) novo[k] = Math.max(0, (Number(novo[k]) || 0) + v);
+    lista[i] = novo;
   } else if (i >= 0) lista.splice(i, 1);
 }
 
 export function lojas(): Loja[] {
+  const r = remoto.estado();
+  if (r) return r.lojas;
   const ajustes = ler<Record<string, Partial<Loja>>>("lojas", {});
   return lojasDemo().map((l) => ({ ...l, ...(ajustes[l.id] ?? {}) }));
 }
 
 export function banco(lojaId: string): Banco {
+  if (real()) return remoto.bancoDe(lojaId);
   const ja = cache.get(lojaId);
   if (ja) return ja;
   const b = gerarBanco(lojaId, hojeISO());
@@ -66,19 +75,31 @@ function avisar() {
   versao++;
   for (const f of ouvintes) f();
 }
+remoto.definirOuvinte(() => {
+  usarDataReal(real());
+  avisar();
+});
 
-export function mudar(lojaId: string, mudancas: Mudanca | Mudanca[]) {
+/** Devolve se foi salvo: na demonstração, sempre; no sistema de verdade, depois da resposta do servidor. */
+export function mudar(lojaId: string, mudancas: Mudanca | Mudanca[]): Promise<boolean> {
   const lista = Array.isArray(mudancas) ? mudancas : [mudancas];
+  if (!lista.length) return Promise.resolve(true);
   // o banco e cada coleção alterada viram objetos novos: as telas e os cálculos
   // guardados percebem a mudança pela identidade, sem comparar conteúdo
   const antigo = banco(lojaId);
   const b: Banco = { ...antigo };
   for (const c of new Set(lista.map((m) => m.c))) (b as any)[c] = [...(antigo[c] as any[])];
   for (const m of lista) aplicar(b, m);
+  if (real()) {
+    remoto.porBanco(lojaId, b);
+    avisar();
+    return remoto.gravar(lojaId, lista);
+  }
   cache.set(lojaId, b);
   const guardadas = ler<Mudanca[]>(`${lojaId}:mudancas`, []);
   gravar(`${lojaId}:mudancas`, [...guardadas, ...lista].slice(-3000));
   avisar();
+  return Promise.resolve(true);
 }
 
 export const criar = (lojaId: string, c: Colecao, dados: any) => mudar(lojaId, { c, op: "criar", id: chaveDe(c, dados), dados });
@@ -86,6 +107,15 @@ export const alterar = (lojaId: string, c: Colecao, id: string, dados: Record<st
 export const remover = (lojaId: string, c: Colecao, id: string) => mudar(lojaId, { c, op: "remover", id });
 
 export function ajustarLoja(lojaId: string, dados: Partial<Loja>) {
+  const r = remoto.estado();
+  if (r) {
+    r.lojas = r.lojas.map((l) => (l.id === lojaId ? { ...l, ...dados } : l));
+    const aberto = r.bancos.get(lojaId);
+    if (aberto) r.bancos.set(lojaId, { ...aberto, loja: { ...aberto.loja, ...dados } });
+    avisar();
+    void remoto.enviar("ajustar-loja", { loja: lojaId, dados });
+    return;
+  }
   const ajustes = ler<Record<string, Partial<Loja>>>("lojas", {});
   ajustes[lojaId] = { ...(ajustes[lojaId] ?? {}), ...dados };
   gravar("lojas", ajustes);
@@ -99,19 +129,40 @@ export function ajustarLoja(lojaId: string, dados: Partial<Loja>) {
 export type Decisao = { status: "aprovada" | "recusada" | "adiada"; quando: string; por: string };
 
 export function decisoes(lojaId: string): Record<string, Decisao> {
+  const r = remoto.estado();
+  if (r) return r.decisoes;
   return ler(`${lojaId}:decisoes`, {});
 }
-export function decidir(lojaId: string, tarefaId: string, d: Decisao) {
+export function decidir(lojaId: string, tarefaId: string, d: Decisao, modulo = "hoje") {
+  const r = remoto.estado();
+  if (r) {
+    r.decisoes = { ...r.decisoes, [tarefaId]: d };
+    avisar();
+    void remoto.enviar("decidir", { loja: lojaId, id: tarefaId, status: d.status, modulo });
+    return;
+  }
   gravar(`${lojaId}:decisoes`, { ...decisoes(lojaId), [tarefaId]: d });
   avisar();
 }
 
 // ---------- preferências pequenas (automações ligadas, ajustes da tela) ----------
 
+/** "auto:loja" é da loja e fica no servidor; sem loja no nome ("periodo") é só deste navegador. */
 export function preferencia<T>(chave: string, padrao: T): T {
+  const r = remoto.estado();
+  const [nome, loja] = chave.split(":");
+  if (r && loja) return (r.aberta === loja ? (r.preferencias[nome] as T) : undefined) ?? padrao;
   return ler(`pref:${chave}`, padrao);
 }
 export function definirPreferencia(chave: string, valor: unknown) {
+  const r = remoto.estado();
+  const [nome, loja] = chave.split(":");
+  if (r && loja) {
+    if (r.aberta === loja) r.preferencias = { ...r.preferencias, [nome]: valor };
+    avisar();
+    void remoto.enviar("preferencia", { loja, chave: nome, valor });
+    return;
+  }
   gravar(`pref:${chave}`, valor);
   avisar();
 }
@@ -119,9 +170,12 @@ export function definirPreferencia(chave: string, valor: unknown) {
 // ---------- registro de tudo o que foi feito ----------
 
 export function registros(): Registro[] {
+  const r = remoto.estado();
+  if (r) return r.registros;
   return ler<Registro[]>("registro", []);
 }
 export function registrar(r: Omit<Registro, "id" | "quando">) {
+  if (real()) return void remoto.enviar("registrar", { loja: r.loja, acao: r.acao, modulo: r.modulo });
   const lista = registros();
   lista.unshift({ ...r, id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, quando: new Date().toISOString() });
   gravar("registro", lista.slice(0, 400));

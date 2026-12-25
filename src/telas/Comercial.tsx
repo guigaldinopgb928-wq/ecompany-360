@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../Contexto";
 import { dataCurta, dataMedia, diasEntre, nomeDia, numero, numero1, pct, reais0, relativo, semAcento, soma, somarDias } from "../nucleo/base";
+import { CADASTROS } from "../nucleo/cadastros";
 import { cliente } from "../nucleo/calculos";
 import * as repo from "../nucleo/repo";
 import type { Agendamento, EmpresaProspectada, Lead } from "../nucleo/tipos";
+import { AcoesCadastro, BotaoWhats, FormCadastro } from "../ui/Cadastro";
 import { Aviso, Cabecalho, Cartao, Chave, Etq, Gaveta, Kpi, Segmentos, Tabela, type Tom } from "../ui/Comuns";
 import { Icone } from "../ui/Icone";
 
@@ -36,14 +38,14 @@ const temperatura = (n: number): { nome: string; tom: Tom } => (n >= 70 ? { nome
 
 function mensagemFollowup(l: Lead, loja: string) {
   const nome = l.nome.split(" ")[0];
-  if (l.etapa === "novo") return `Oi, ${nome}! Aqui é da ${loja}. Vi sua mensagem sobre "${l.texto.slice(0, 60)}${l.texto.length > 60 ? "…" : ""}". Para te mandar o orçamento certinho: para quando você precisa?`;
+  if (l.etapa === "novo") return `Oi, ${nome}! Aqui é da ${loja}. ${l.texto ? `Vi sua mensagem sobre "${l.texto.slice(0, 60)}${l.texto.length > 60 ? "…" : ""}". ` : "Recebi o seu contato. "}Para te mandar o orçamento certinho: para quando você precisa?`;
   if (l.etapa === "orcamento") return `Oi, ${nome}! Conseguiu ver o orçamento que te mandei? Se quiser, ajusto quantidade ou prazo.`;
   if (l.etapa === "negociacao") return `${nome}, consegui uma condição melhor para fechar ainda esta semana. Posso te mandar?`;
   return `Oi, ${nome}! Passando para saber se ficou alguma dúvida. Estou por aqui.`;
 }
 
 export function Leads() {
-  const { b, hoje, loja, edita, avisar, registrar } = useApp();
+  const { b, hoje, loja, edita, avisar, registrar, real } = useApp();
   const [aberto, setAberto] = useState<Lead | null>(null);
   const maxValor = Math.max(...b.leads.map((l) => l.valor), 1);
   const ativos = b.leads.filter((l) => l.etapa !== "ganho" && l.etapa !== "perdido");
@@ -57,7 +59,7 @@ export function Leads() {
   };
   return (
     <>
-      <Cabecalho titulo="Leads e follow-up" frase="Quem pediu orçamento, a nota de cada um e com quem falar hoje. O sistema lembra do retorno para nenhuma venda esfriar por esquecimento." />
+      <Cabecalho titulo="Leads e follow-up" frase="Quem pediu orçamento, a nota de cada um e com quem falar hoje. O sistema lembra do retorno para nenhuma venda esfriar por esquecimento." acoes={<AcoesCadastro cad={CADASTROS.leads} />} />
       <div className="grade g4 kpis">
         <Cartao><Kpi rotulo="Em aberto" valor={numero(ativos.length)} det={`${reais0(soma(ativos, (l) => l.valor))} em propostas`} /></Cartao>
         <Cartao><Kpi rotulo="Falar hoje" valor={numero(doDia.length)} det="retornos vencidos ou de hoje" /></Cartao>
@@ -76,10 +78,11 @@ export function Leads() {
                 <div>
                   <b>{l.nome}{l.empresa ? ` · ${l.empresa}` : ""}</b> <Etq tom={t.tom}>{t.nome}</Etq>
                   <p>{NOME_ETAPA[l.etapa]} · {reais0(l.valor)} · {l.origem} · último contato {relativo(l.ultimoContato, hoje)}</p>
-                  {i < 3 ? <p style={{ marginTop: 8, fontSize: 13.5, background: "#f3f6ff", padding: "8px 10px", borderRadius: 10, color: "var(--ink)" }}><b>Mensagem sugerida:</b> {mensagemFollowup(l, loja.nome)}</p> : <p>"{l.texto.length > 90 ? l.texto.slice(0, 88) + "…" : l.texto}"</p>}
+                  {i < 3 || real ? <p style={{ marginTop: 8, fontSize: 13.5, background: "#f3f6ff", padding: "8px 10px", borderRadius: 10, color: "var(--ink)" }}><b>Mensagem sugerida:</b> {mensagemFollowup(l, loja.nome)}</p> : <p>{l.texto && `"${l.texto.length > 90 ? l.texto.slice(0, 88) + "…" : l.texto}"`}</p>}
                 </div>
                 <div className="botoes">
-                  {edita("leads") && <button className="btn menta pq" onClick={() => feito(l)}>Feito</button>}
+                  {edita("leads") && (real ? <BotaoWhats tel={l.telefone} texto={mensagemFollowup(l, loja.nome)} aoAbrir={() => feito(l)} /> : <button className="btn menta pq" onClick={() => feito(l)}>Feito</button>)}
+                  {real && edita("leads") && <button className="btn claro pq" onClick={() => feito(l)}>Já falei</button>}
                   <button className="btn fantasma pq" onClick={() => setAberto(l)}>Abrir</button>
                 </div>
               </li>
@@ -115,7 +118,8 @@ export function Leads() {
 }
 
 function LeadGaveta({ l, maxValor, fechar }: { l: Lead; maxValor: number; fechar: () => void }) {
-  const { hoje, loja, edita, avisar, registrar } = useApp();
+  const { hoje, loja, edita, avisar, registrar, real } = useApp();
+  const [editar, setEditar] = useState(false);
   const [etapa, setEtapa] = useState(l.etapa);
   const [motivo, setMotivo] = useState(l.motivo ?? "Preço");
   const n = notaLead(l, maxValor, hoje);
@@ -125,14 +129,15 @@ function LeadGaveta({ l, maxValor, fechar }: { l: Lead; maxValor: number; fechar
     avisar(etapa === "ganho" ? `Venda fechada com ${l.nome.split(" ")[0]}.` : "Lead atualizado.");
     fechar();
   };
+  if (editar) return <FormCadastro cad={CADASTROS.leads} item={l} fechar={fechar} />;
   return (
-    <Gaveta titulo={l.nome} sub={`${l.empresa ? `${l.empresa} · ` : ""}${l.telefone} · chegou ${relativo(l.criadoEm, hoje)} por ${l.origem}`} fechar={fechar} pe={edita("leads") ? <button className="btn menta" onClick={salvar}>Salvar</button> : undefined}>
+    <Gaveta titulo={l.nome} sub={`${l.empresa ? `${l.empresa} · ` : ""}${l.telefone ? `${l.telefone} · ` : ""}chegou ${relativo(l.criadoEm, hoje)} por ${l.origem}`} fechar={fechar} pe={edita("leads") ? <><button className="btn claro" style={{ marginRight: "auto" }} onClick={() => setEditar(true)}>Editar cadastro</button><button className="btn menta" onClick={salvar}>Salvar</button></> : undefined}>
       <div style={{ display: "flex", gap: 10, alignItems: "center" }}><Kpi rotulo="Nota do lead" valor={n} /><Etq tom={temperatura(n).tom}>{temperatura(n).nome}</Etq></div>
       <p className="sub">Nota calculada pelo sistema com o valor do pedido, a origem, há quanto tempo chegou e o que a pessoa escreveu.</p>
-      <Cartao><p className="sub">O que a pessoa pediu</p><p style={{ fontSize: 15 }}>"{l.texto}"</p><p className="sub" style={{ marginTop: 8 }}>Valor estimado: {reais0(l.valor)} · {l.followups} follow-ups · último contato {dataMedia(l.ultimoContato)}</p></Cartao>
+      <Cartao><p className="sub">O que a pessoa pediu</p><p style={{ fontSize: 15 }}>{l.texto ? `"${l.texto}"` : "Nada anotado."}</p><p className="sub" style={{ marginTop: 8 }}>Valor estimado: {reais0(l.valor)} · {l.followups} follow-ups · último contato {dataMedia(l.ultimoContato)}</p></Cartao>
       <label className="campo">Etapa<select value={etapa} onChange={(e) => setEtapa(e.target.value as Lead["etapa"])} disabled={!edita("leads")}>{ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></label>
       {etapa === "perdido" && <label className="campo">Motivo<select value={motivo} onChange={(e) => setMotivo(e.target.value)}>{["Preço", "Comprou em outro lugar", "Parou de responder", "Prazo de entrega", "Outro"].map((m) => <option key={m}>{m}</option>)}</select></label>}
-      <div><p className="sub" style={{ marginBottom: 6 }}>Próxima mensagem sugerida</p><p style={{ fontSize: 14.5, background: "#f3f6ff", padding: "10px 12px", borderRadius: 12 }}>{mensagemFollowup(l, loja.nome)}</p></div>
+      <div><p className="sub" style={{ marginBottom: 6 }}>Próxima mensagem sugerida</p><p style={{ fontSize: 14.5, background: "#f3f6ff", padding: "10px 12px", borderRadius: 12 }}>{mensagemFollowup(l, loja.nome)}</p>{real && edita("leads") && <div style={{ marginTop: 10 }}><BotaoWhats tel={l.telefone} texto={mensagemFollowup(l, loja.nome)} aoAbrir={() => { repo.alterar(loja.id, "leads", l.id, { followups: l.followups + 1, ultimoContato: hoje, proximoContato: somarDias(hoje, 3) }); registrar(`Follow-up com ${l.nome} (${NOME_ETAPA[l.etapa]})`, "leads"); }} /></div>}</div>
     </Gaveta>
   );
 }
@@ -142,12 +147,13 @@ function LeadGaveta({ l, maxValor, fechar }: { l: Lead; maxValor: number; fechar
 const STATUS_PR: Record<EmpresaProspectada["status"], { nome: string; tom: Tom }> = { nova: { nome: "Nova", tom: "azul" }, abordada: { nome: "Abordada", tom: "" }, respondeu: { nome: "Respondeu", tom: "atencao" }, reuniao: { nome: "Reunião", tom: "bom" }, cliente: { nome: "Virou cliente", tom: "bom" }, descartada: { nome: "Descartada", tom: "" } };
 
 function abordagem(e: EmpresaProspectada, loja: string, segmento: string) {
-  const gancho = !e.temSite ? "Vi que vocês ainda não têm site, e muita gente procura pelo Google antes de chamar." : e.avaliacoes < 30 ? `Vi o ${e.nome} no Google Maps, com nota ${numero1(e.nota)}.` : `Vi as ${e.avaliacoes} avaliações do ${e.nome} no Google, parabéns pelo trabalho.`;
-  return `Bom dia! Aqui é da ${loja}, de ${segmento.toLowerCase()}. ${gancho} Atendemos ${e.categoria.toLowerCase()} da região com condição de parceiro. Posso mandar o catálogo com os preços para empresa?`;
+  const gancho = !e.temSite ? "Vi que vocês ainda não têm site, e muita gente procura pelo Google antes de chamar." : !e.avaliacoes ? `Conheci o trabalho de vocês pela internet.` : e.avaliacoes < 30 ? `Vi o ${e.nome} no Google Maps, com nota ${numero1(e.nota)}.` : `Vi as ${e.avaliacoes} avaliações do ${e.nome} no Google, parabéns pelo trabalho.`;
+  return `Bom dia! Aqui é da ${loja}${segmento ? `, de ${segmento.toLowerCase()}` : ""}. ${gancho} Atendemos ${e.categoria.toLowerCase() === "empresa" ? "empresas" : e.categoria.toLowerCase()} da região com condição de parceiro. Posso mandar o catálogo com os preços para empresa?`;
 }
 
 export function Prospeccao() {
-  const { b, loja, edita, avisar, registrar } = useApp();
+  const { b, loja, edita, avisar, registrar, real } = useApp();
+  const [editar, setEditar] = useState<EmpresaProspectada | null>(null);
   const [filtro, setFiltro] = useState<"novas" | "andamento" | "todas">("novas");
   const [q, setQ] = useState("");
   const [aberta, setAberta] = useState<EmpresaProspectada | null>(null);
@@ -160,10 +166,10 @@ export function Prospeccao() {
   };
   return (
     <>
-      <Cabecalho titulo="Prospecção" frase={`Empresas da região para vender no atacado, com nota, avaliações e presença na internet. A abordagem vem pronta e personalizada para cada uma.`} />
-      <Aviso>Busca desta loja: "{b.prospeccao[0]?.busca}". Na implantação, a lista vem do Google Maps pela API oficial do Google, que cobra por busca. Nesta demonstração as empresas são fictícias. A abordagem é sempre para o contato comercial da empresa, nunca para pessoa física.</Aviso>
+      <Cabecalho titulo="Prospecção" frase={`Empresas da região para vender no atacado, com nota, avaliações e presença na internet. A abordagem vem pronta e personalizada para cada uma.`} acoes={<AcoesCadastro cad={CADASTROS.prospeccao} />} />
+      {real ? <Aviso>Cadastre ou importe a lista de empresas. A mensagem de cada uma já sai escrita e abre no WhatsApp, uma por vez: quem envia é você. A busca automática no Google Maps depende de uma chave paga do Google e ainda não está ligada. A abordagem é para o contato comercial da empresa, nunca para pessoa física.</Aviso> : <Aviso>Busca desta loja: "{b.prospeccao[0]?.busca}". Na implantação, a lista vem do Google Maps pela API oficial do Google, que cobra por busca. Nesta demonstração as empresas são fictícias. A abordagem é sempre para o contato comercial da empresa, nunca para pessoa física.</Aviso>}
       <div className="grade g4 kpis">
-        <Cartao><Kpi rotulo="Empresas encontradas" valor={b.prospeccao.length} /></Cartao>
+        <Cartao><Kpi rotulo={real ? "Empresas na lista" : "Empresas encontradas"} valor={b.prospeccao.length} /></Cartao>
         <Cartao><Kpi rotulo="Sem site" valor={b.prospeccao.filter((e) => !e.temSite).length} det="abordagem pelo Google" /></Cartao>
         <Cartao><Kpi rotulo="Em conversa" valor={b.prospeccao.filter((e) => ["abordada", "respondeu", "reuniao"].includes(e.status)).length} /></Cartao>
         <Cartao><Kpi rotulo="Viraram cliente" valor={b.prospeccao.filter((e) => e.status === "cliente").length} /></Cartao>
@@ -175,20 +181,21 @@ export function Prospeccao() {
           clicar={setAberta}
           ordemInicial={{ id: "a", desc: true }}
           colunas={[
-            { id: "n", rotulo: "Empresa", valor: (e) => e.nome, render: (e) => <span><b>{e.nome}</b><br /><span className="fraco">{e.categoria} · {e.bairro}</span></span> },
-            { id: "a", rotulo: "Google", dir: true, valor: (e) => e.avaliacoes, render: (e) => <span>★ {numero1(e.nota)} <span className="fraco">({e.avaliacoes})</span></span> },
+            { id: "n", rotulo: "Empresa", valor: (e) => e.nome, render: (e) => <span><b>{e.nome}</b><br /><span className="fraco">{[e.categoria, e.bairro || e.cidade].filter(Boolean).join(" · ")}</span></span> },
+            { id: "a", rotulo: "Google", dir: true, valor: (e) => e.avaliacoes, render: (e) => (e.avaliacoes ? <span>★ {numero1(e.nota)} <span className="fraco">({e.avaliacoes})</span></span> : "—") },
             { id: "s", rotulo: "Internet", render: (e) => <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{e.temSite ? <Etq>site</Etq> : <Etq tom="atencao">sem site</Etq>}{e.instagram ? <Etq>Instagram</Etq> : null}</span> },
             { id: "st", rotulo: "Status", valor: (e) => e.status, render: (e) => <Etq tom={STATUS_PR[e.status].tom}>{STATUS_PR[e.status].nome}</Etq> },
           ]}
         />
       </Cartao>
       {aberta && (
-        <Gaveta titulo={aberta.nome} sub={`${aberta.categoria} · ${aberta.bairro}, ${aberta.cidade} · ★ ${numero1(aberta.nota)} em ${aberta.avaliacoes} avaliações`} fechar={() => setAberta(null)} pe={edita("prospeccao") ? <>{aberta.status === "nova" && <button className="btn menta" onClick={() => mudar(aberta, "abordada")}>Marcar como abordada</button>}{aberta.status === "abordada" && <button className="btn menta" onClick={() => mudar(aberta, "respondeu")}>Respondeu</button>}{aberta.status === "respondeu" && <button className="btn menta" onClick={() => mudar(aberta, "reuniao")}>Marcou reunião</button>}{aberta.status === "reuniao" && <button className="btn menta" onClick={() => mudar(aberta, "cliente")}>Virou cliente</button>}{aberta.status !== "descartada" && aberta.status !== "cliente" && <button className="btn fantasma" onClick={() => mudar(aberta, "descartada")}>Descartar</button>}</> : undefined}>
+        <Gaveta titulo={aberta.nome} sub={[aberta.categoria, [aberta.bairro, aberta.cidade].filter(Boolean).join(", "), aberta.avaliacoes > 0 && `★ ${numero1(aberta.nota)} em ${aberta.avaliacoes} avaliações`, real && aberta.telefone].filter(Boolean).join(" · ")} fechar={() => setAberta(null)} pe={edita("prospeccao") ? <>{real && <button className="btn claro" style={{ marginRight: "auto" }} onClick={() => (setEditar(aberta), setAberta(null))}>Editar</button>}{aberta.status === "nova" && <button className="btn menta" onClick={() => mudar(aberta, "abordada")}>Marcar como abordada</button>}{aberta.status === "abordada" && <button className="btn menta" onClick={() => mudar(aberta, "respondeu")}>Respondeu</button>}{aberta.status === "respondeu" && <button className="btn menta" onClick={() => mudar(aberta, "reuniao")}>Marcou reunião</button>}{aberta.status === "reuniao" && <button className="btn menta" onClick={() => mudar(aberta, "cliente")}>Virou cliente</button>}{aberta.status !== "descartada" && aberta.status !== "cliente" && <button className="btn fantasma" onClick={() => mudar(aberta, "descartada")}>Descartar</button>}</> : undefined}>
           <Etq tom={STATUS_PR[aberta.status].tom}>{STATUS_PR[aberta.status].nome}</Etq>
-          <div><p className="sub" style={{ marginBottom: 6 }}>Abordagem pronta</p><p style={{ fontSize: 14.5, background: "#f3f6ff", padding: "10px 12px", borderRadius: 12 }}>{abordagem(aberta, loja.nome, loja.segmento)}</p></div>
-          <p className="sub">Se não responder em 3 dias, o sistema sugere um segundo contato. Depois disso, a empresa sai da lista: insistir queima a marca.</p>
+          <div><p className="sub" style={{ marginBottom: 6 }}>Abordagem pronta</p><p style={{ fontSize: 14.5, background: "#f3f6ff", padding: "10px 12px", borderRadius: 12 }}>{abordagem(aberta, loja.nome, loja.segmento)}</p>{real && edita("prospeccao") && aberta.status === "nova" && <div style={{ marginTop: 10 }}><BotaoWhats tel={aberta.telefone ?? ""} texto={abordagem(aberta, loja.nome, loja.segmento)} aoAbrir={() => mudar(aberta, "abordada")} /></div>}</div>
+          <p className="sub">{real ? "Sem resposta em 3 dias, vale um segundo contato, e só. Insistir queima a marca." : "Se não responder em 3 dias, o sistema sugere um segundo contato. Depois disso, a empresa sai da lista: insistir queima a marca."}</p>
         </Gaveta>
       )}
+      {editar && <FormCadastro cad={CADASTROS.prospeccao} item={editar} fechar={() => setEditar(null)} />}
     </>
   );
 }
@@ -198,7 +205,8 @@ export function Prospeccao() {
 const STATUS_AG: Record<Agendamento["status"], { nome: string; tom: Tom }> = { marcado: { nome: "Marcado", tom: "azul" }, confirmado: { nome: "Confirmado", tom: "bom" }, feito: { nome: "Feito", tom: "" }, faltou: { nome: "Faltou", tom: "ruim" }, remarcar: { nome: "Remarcar", tom: "atencao" } };
 
 export function Agenda() {
-  const { b, hoje, loja, edita, avisar, registrar } = useApp();
+  const { b, hoje, loja, edita, avisar, registrar, real } = useApp();
+  const [editar, setEditar] = useState<Agendamento | null>(null);
   const [ver, setVer] = useState<"proximos" | "passados">("proximos");
   const lista = b.agenda.filter((a) => (ver === "proximos" ? a.data >= hoje : a.data < hoje)).sort((a, z) => ((a.data + a.hora < z.data + z.hora ? -1 : 1) * (ver === "proximos" ? 1 : -1)));
   const dias = useMemo(() => [...new Set(lista.map((a) => a.data))], [lista]);
@@ -211,7 +219,7 @@ export function Agenda() {
   };
   return (
     <>
-      <Cabecalho titulo="Agenda" frase="Retiradas, visitas e atendimentos marcados. O cliente recebe o lembrete na véspera e confirma pelo WhatsApp." acoes={<Segmentos rotulo="Período" valor={ver} mudar={setVer} opcoes={[{ v: "proximos", r: "Próximos" }, { v: "passados", r: "Passados" }]} />} />
+      <Cabecalho titulo="Agenda" frase={real ? "Retiradas, visitas e atendimentos marcados, com o lembrete de cada cliente já escrito para abrir no WhatsApp." : "Retiradas, visitas e atendimentos marcados. O cliente recebe o lembrete na véspera e confirma pelo WhatsApp."} acoes={<AcoesCadastro cad={CADASTROS.agenda}><Segmentos rotulo="Período" valor={ver} mudar={setVer} opcoes={[{ v: "proximos", r: "Próximos" }, { v: "passados", r: "Passados" }]} /></AcoesCadastro>} />
       <div className="grade g4 kpis">
         <Cartao><Kpi rotulo="Hoje" valor={b.agenda.filter((a) => a.data === hoje).length} /></Cartao>
         <Cartao><Kpi rotulo="Próximos 7 dias" valor={semana.length} /></Cartao>
@@ -225,14 +233,16 @@ export function Agenda() {
               {lista.filter((a) => a.data === d).map((a) => (
                 <li key={a.id} style={{ flexWrap: "wrap" }}>
                   <b className="num" style={{ width: 52 }}>{a.hora}</b>
-                  <span className="cresce" style={{ minWidth: 200 }}><b>{a.tipo}</b><span>{cliente(b, a.clienteId)?.nome} · {a.duracao} min{a.lembrete ? " · lembrete ligado" : ""}</span></span>
+                  <span className="cresce" style={{ minWidth: 200 }}><b>{a.tipo}</b><span>{cliente(b, a.clienteId)?.nome} · {a.duracao} min{a.lembrete && !real ? " · lembrete ligado" : ""}</span></span>
                   <Etq tom={STATUS_AG[a.status].tom}>{STATUS_AG[a.status].nome}</Etq>
                   {edita("agenda") && (
                     <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
                       {ver === "proximos" && a.status === "marcado" && <button className="btn claro pq" onClick={() => mudar(a, { status: "confirmado" }, "Confirmado")}>Confirmar</button>}
                       {(a.data === hoje || ver === "passados") && a.status !== "feito" && <button className="btn claro pq" onClick={() => mudar(a, { status: "feito" }, "Marcado como feito")}>Feito</button>}
-                      {(a.data === hoje || ver === "passados") && a.status !== "faltou" && a.status !== "feito" && <button className="btn fantasma pq" onClick={() => mudar(a, { status: "faltou" }, "Marcado como falta. O sistema oferece um novo horário ao cliente.")}>Faltou</button>}
-                      {ver === "proximos" && <span style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 12.5, color: "var(--ink-2)", marginLeft: 6 }}>Lembrete <Chave ligada={a.lembrete} rotulo="Lembrete na véspera" mudar={(v) => mudar(a, { lembrete: v }, v ? "Lembrete ligado" : "Lembrete desligado")} /></span>}
+                      {(a.data === hoje || ver === "passados") && a.status !== "faltou" && a.status !== "feito" && <button className="btn fantasma pq" onClick={() => mudar(a, { status: "faltou" }, real ? "Marcado como falta." : "Marcado como falta. O sistema oferece um novo horário ao cliente.")}>Faltou</button>}
+                      {real && ver === "proximos" && <BotaoWhats tel={cliente(b, a.clienteId)?.telefone ?? ""} rotulo="Lembrar" classe="btn claro pq" texto={`Oi, ${cliente(b, a.clienteId)?.nome.split(" ")[0] ?? ""}! Passando para confirmar: ${a.tipo} ${a.data === hoje ? "hoje" : `no dia ${dataCurta(a.data)}`}, às ${a.hora}, na ${loja.nome}. Pode confirmar?`} />}
+                      {real && <button className="btn fantasma pq" onClick={() => setEditar(a)}>Editar</button>}
+                      {!real && ver === "proximos" && <span style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 12.5, color: "var(--ink-2)", marginLeft: 6 }}>Lembrete <Chave ligada={a.lembrete} rotulo="Lembrete na véspera" mudar={(v) => mudar(a, { lembrete: v }, v ? "Lembrete ligado" : "Lembrete desligado")} /></span>}
                     </span>
                   )}
                 </li>
@@ -242,6 +252,7 @@ export function Agenda() {
         ))}
         {!dias.length && <Cartao><p className="sub">Nada na agenda.</p></Cartao>}
       </div>
+      {editar && <FormCadastro cad={CADASTROS.agenda} item={editar} fechar={() => setEditar(null)} />}
     </>
   );
 }

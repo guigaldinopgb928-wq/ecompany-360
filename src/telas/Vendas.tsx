@@ -2,7 +2,9 @@ import { useMemo, useState } from "react";
 import { useApp } from "../Contexto";
 import { dataCurta, dataMedia, numero, pct, reais, reais0, relativo, semAcento, variacao } from "../nucleo/base";
 import { anterior, contarGrupos, fichasClientes, funil, GRUPOS, NOME_CANAL, periodo, porCanal, porDiaDaSemana, rankingProdutos, resumoVendas, seriePorDia, type FichaCliente, type Grupo } from "../nucleo/calculos";
-import type { Pixel } from "../nucleo/tipos";
+import { CADASTROS } from "../nucleo/cadastros";
+import type { Cliente, Pixel } from "../nucleo/tipos";
+import { AcoesCadastro, BotaoWhats, FormCadastro } from "../ui/Cadastro";
 import { Aviso, baixarCsv, Busca, Cabecalho, Cartao, Delta, Etq, Gaveta, Kpi, Segmentos, SeletorPeriodo, Tabela, usePeriodo, type Tom } from "../ui/Comuns";
 import { BarrasH, CORES, GraficoColunas, GraficoLinha, Segmentada } from "../ui/Graficos";
 import { Icone } from "../ui/Icone";
@@ -46,7 +48,7 @@ export function Vendas() {
           <BarrasH itens={canais.map((c) => ({ nome: NOME_CANAL[c.canal], valor: c.faturamento, det: `${c.pedidos} pedidos` }))} formato={reais0} />
           <p className="sub" style={{ marginTop: 14 }}>{canais[0] ? `${NOME_CANAL[canais[0].canal]} responde por ${pct(canais[0].faturamento / (r.faturamento || 1), 0)} do faturamento.` : ""}</p>
         </Cartao>
-        <Cartao titulo="Dia da semana" sub={`${semana[melhorDia].nome} é o dia mais forte. Bom dia para lançar oferta e subir verba.`}>
+        <Cartao titulo="Dia da semana" sub={r.pedidos ? `${semana[melhorDia].nome} é o dia mais forte. Bom dia para lançar oferta e subir verba.` : "Sem vendas no período."}>
           <GraficoColunas rotulos={semana.map((s) => s.nome)} valores={semana.map((s) => s.valor)} formato={reais0} destaque={melhorDia} altura={200} />
         </Cartao>
       </div>
@@ -78,7 +80,7 @@ export function Vendas() {
 }
 
 export function Funil() {
-  const { b, hoje, ir, pode } = useApp();
+  const { b, hoje, ir, pode, real } = useApp();
   const [dias, setDias] = usePeriodo();
   const [disp, setDisp] = useState<"todos" | "celular" | "computador">("todos");
   const p = periodo(hoje, dias);
@@ -105,11 +107,11 @@ export function Funil() {
     for (const [data, g] of [...porData].sort()) out.push({ data, cel: g.cv ? g.cc / g.cv : 0, comp: g.pv ? g.pc / g.pv : 0 });
     return out;
   }, [b.site, p.de, p.ate]);
-  if (!b.site.length) return <><Cabecalho titulo="Funil do site" /><Aviso>Esta loja ainda não tem site ligado ao sistema.</Aviso></>;
+  if (!b.site.length) return <><Cabecalho titulo="Funil do site" acoes={real && <AcoesCadastro cad={CADASTROS.site} />} /><Aviso>{real ? "Aqui aparece em qual passo a loja perde o cliente, da visita à compra. Importe o relatório por dia do Google Analytics (visitas, produto, carrinho, pagamento e compras) ou lance um dia à mão. A leitura automática do site ainda não está ligada." : "Esta loja ainda não tem site ligado ao sistema."}</Aviso></>;
   const nomePior = etapas.find((e) => e.id === pior.id)?.nome.toLowerCase();
   return (
     <>
-      <Cabecalho titulo="Funil do site" frase="Cada passo entre a visita e a compra, e em qual deles a loja perde mais gente." acoes={<><Segmentos rotulo="Aparelho" valor={disp} mudar={setDisp} opcoes={[{ v: "todos", r: "Todos" }, { v: "celular", r: "Celular" }, { v: "computador", r: "Computador" }]} /><SeletorPeriodo dias={dias} mudar={setDias} /></>} />
+      <Cabecalho titulo="Funil do site" frase="Cada passo entre a visita e a compra, e em qual deles a loja perde mais gente." acoes={<><Segmentos rotulo="Aparelho" valor={disp} mudar={setDisp} opcoes={[{ v: "todos", r: "Todos" }, { v: "celular", r: "Celular" }, { v: "computador", r: "Computador" }]} /><SeletorPeriodo dias={dias} mudar={setDias} />{real && <AcoesCadastro cad={CADASTROS.site} />}</>} />
       <div className="grade g4 kpis">
         <Cartao><Kpi rotulo="Visitas" valor={numero(f.visitas)} /></Cartao>
         <Cartao><Kpi rotulo="Conversão" valor={pct(f.conversao, 2)} det="visitas que viraram compra" /></Cartao>
@@ -141,7 +143,7 @@ export function Funil() {
             )}
             <li style={{ alignItems: "flex-start" }}>
               <Etq tom="azul" icone="envelope">Carrinho</Etq>
-              <span className="cresce"><span>Lembrete de carrinho por e-mail e WhatsApp em 1 hora e em 24 horas, para quem aceitou receber.</span></span>
+              <span className="cresce"><span>{real ? "Ligue na plataforma da loja virtual o lembrete de carrinho abandonado, em 1 hora e em 24 horas, para quem aceitou receber." : "Lembrete de carrinho por e-mail e WhatsApp em 1 hora e em 24 horas, para quem aceitou receber."}</span></span>
             </li>
             {buscasZero.length > 0 && (
               <li style={{ alignItems: "flex-start" }}>
@@ -167,29 +169,40 @@ export function Funil() {
               </li>
             ))}
           </ul>
+          {!buscasZero.length && <p className="sub">Nenhuma busca registrada. Dá para lançar em Garimpo de produtos.</p>}
         </Cartao>
       </div>
     </>
   );
 }
 
-const TOM_GRUPO: Record<Grupo, Tom> = { campeoes: "bom", fieis: "bom", novos: "azul", promissores: "azul", "em-risco": "atencao", sumidos: "ruim", perdidos: "" };
+/** Quem está no cadastro e ainda não comprou também aparece, num grupo à parte. */
+type GrupoTela = Grupo | "sem-compra";
+type Ficha = Omit<FichaCliente, "grupo"> & { grupo: GrupoTela };
+const SEM_COMPRA = { nome: "Sem compra", frase: "Estão no cadastro e ainda não compraram.", acao: "Apresentar a loja a quem autorizou receber mensagem." };
+const infoGrupo = (g: GrupoTela) => (g === "sem-compra" ? SEM_COMPRA : GRUPOS[g]);
+
+const TOM_GRUPO: Record<GrupoTela, Tom> = { campeoes: "bom", fieis: "bom", novos: "azul", promissores: "azul", "em-risco": "atencao", sumidos: "ruim", perdidos: "", "sem-compra": "" };
 
 export function Clientes() {
   const { b, hoje, edita, registrar } = useApp();
-  const fichas = useMemo(() => fichasClientes(b, hoje), [b, hoje]);
-  const grupos = contarGrupos(fichas);
-  const [g, setG] = useState<Grupo | "todos">("todos");
+  const comCompra = useMemo(() => fichasClientes(b, hoje), [b, hoje]);
+  const fichas: Ficha[] = useMemo(() => {
+    const ja = new Set(comCompra.map((f) => f.cliente.id));
+    return [...comCompra, ...b.clientes.filter((c) => !ja.has(c.id)).map((cliente: Cliente): Ficha => ({ cliente, pedidos: 0, total: 0, primeira: "", ultima: "", diasSem: 0, ciclo: 0, ticket: 0, grupo: "sem-compra" }))];
+  }, [comCompra, b.clientes]);
+  const grupos = { ...contarGrupos(comCompra), "sem-compra": { n: fichas.length - comCompra.length, total: 0 } };
+  const [g, setG] = useState<GrupoTela | "todos">("todos");
   const [q, setQ] = useState("");
-  const [aberta, setAberta] = useState<FichaCliente | null>(null);
+  const [aberta, setAberta] = useState<Ficha | null>(null);
   const linhas = fichas.filter((f) => (g === "todos" || f.grupo === g) && (!q || semAcento(f.cliente.nome + f.cliente.telefone + f.cliente.email).includes(semAcento(q))));
   const exportar = () => {
-    baixarCsv(`clientes-${b.loja.id}.csv`, [["Nome", "Telefone", "E-mail", "Cidade", "Grupo", "Pedidos", "Total", "Última compra", "Aceita WhatsApp", "Aceita e-mail"], ...linhas.map((f) => [f.cliente.nome, f.cliente.telefone, f.cliente.email, f.cliente.cidade, GRUPOS[f.grupo].nome, f.pedidos, f.total.toFixed(2).replace(".", ","), dataMedia(f.ultima), f.cliente.aceiteWhatsapp ? "sim" : "não", f.cliente.aceiteEmail ? "sim" : "não"])]);
+    baixarCsv(`clientes-${b.loja.id}.csv`, [["Nome", "Telefone", "E-mail", "Cidade", "Grupo", "Pedidos", "Total", "Última compra", "Aceita WhatsApp", "Aceita e-mail"], ...linhas.map((f) => [f.cliente.nome, f.cliente.telefone, f.cliente.email, f.cliente.cidade, infoGrupo(f.grupo).nome, f.pedidos, f.total.toFixed(2).replace(".", ","), f.ultima && dataMedia(f.ultima), f.cliente.aceiteWhatsapp ? "sim" : "não", f.cliente.aceiteEmail ? "sim" : "não"])]);
     registrar(`Exportou ${linhas.length} clientes (CSV)`, "clientes");
   };
   return (
     <>
-      <Cabecalho titulo="Clientes" frase="A base separada pelo jeito que cada um compra. O sistema refaz os grupos todo dia, e cada grupo tem a ação que funciona melhor." acoes={edita("clientes") && <button className="btn claro" onClick={exportar}><Icone nome="baixar" className="p" />Baixar lista</button>} />
+      <Cabecalho titulo="Clientes" frase="A base separada pelo jeito que cada um compra. O sistema refaz os grupos todo dia, e cada grupo tem a ação que funciona melhor." acoes={<AcoesCadastro cad={CADASTROS.clientes} semBaixar>{edita("clientes") && fichas.length > 0 && <button className="btn claro" onClick={exportar}><Icone nome="baixar" className="p" />Baixar lista</button>}</AcoesCadastro>} />
       <div className="grade g4 kpis">
         {(["campeoes", "fieis", "em-risco", "sumidos"] as Grupo[]).map((k) => (
           <Cartao key={k}><Kpi rotulo={GRUPOS[k].nome} valor={numero(grupos[k].n)} det={`${reais0(grupos[k].total)} já comprados`} /></Cartao>
@@ -199,18 +212,18 @@ export function Clientes() {
         <Cartao titulo="Grupos">
           <ul className="lista-linhas">
             <li><button className="btn fantasma" style={{ width: "100%", justifyContent: "space-between", fontWeight: g === "todos" ? 750 : 550 }} onClick={() => setG("todos")}>Todos <span className="num">{numero(fichas.length)}</span></button></li>
-            {(Object.keys(GRUPOS) as Grupo[]).map((k) => (
+            {([...Object.keys(GRUPOS), ...(grupos["sem-compra"].n ? ["sem-compra"] : [])] as GrupoTela[]).map((k) => (
               <li key={k} style={{ display: "block" }}>
                 <button className="btn fantasma" style={{ width: "100%", justifyContent: "space-between", fontWeight: g === k ? 750 : 550, background: g === k ? "rgba(11,28,67,.06)" : undefined }} onClick={() => setG(k)} aria-pressed={g === k}>
-                  <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><Etq tom={TOM_GRUPO[k]}>{GRUPOS[k].nome}</Etq></span>
+                  <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><Etq tom={TOM_GRUPO[k]}>{infoGrupo(k).nome}</Etq></span>
                   <span className="num">{numero(grupos[k].n)}</span>
                 </button>
-                {g === k && <p className="sub" style={{ padding: "4px 12px 6px" }}>{GRUPOS[k].frase} <b>Ação:</b> {GRUPOS[k].acao}</p>}
+                {g === k && <p className="sub" style={{ padding: "4px 12px 6px" }}>{infoGrupo(k).frase} <b>Ação:</b> {infoGrupo(k).acao}</p>}
               </li>
             ))}
           </ul>
         </Cartao>
-        <Cartao titulo={g === "todos" ? "Todos os clientes" : GRUPOS[g].nome} acoes={<Busca valor={q} mudar={setQ} rotulo="Nome, telefone ou e-mail" />}>
+        <Cartao titulo={g === "todos" ? "Todos os clientes" : infoGrupo(g).nome} acoes={<Busca valor={q} mudar={setQ} rotulo="Nome, telefone ou e-mail" />}>
           <Tabela
             linhas={linhas}
             chave={(f) => f.cliente.id}
@@ -218,10 +231,10 @@ export function Clientes() {
             ordemInicial={{ id: "t", desc: true }}
             colunas={[
               { id: "n", rotulo: "Cliente", valor: (f) => f.cliente.nome, render: (f) => <span><b>{f.cliente.nome}</b><br /><span className="fraco">{f.cliente.cidade}{f.cliente.tipo === "empresa" ? " · empresa" : ""}</span></span> },
-              { id: "g", rotulo: "Grupo", valor: (f) => f.grupo, render: (f) => <Etq tom={TOM_GRUPO[f.grupo]}>{GRUPOS[f.grupo].nome}</Etq> },
+              { id: "g", rotulo: "Grupo", valor: (f) => f.grupo, render: (f) => <Etq tom={TOM_GRUPO[f.grupo]}>{infoGrupo(f.grupo).nome}</Etq> },
               { id: "p", rotulo: "Pedidos", dir: true, valor: (f) => f.pedidos, render: (f) => f.pedidos },
               { id: "t", rotulo: "Total", dir: true, valor: (f) => f.total, render: (f) => reais0(f.total) },
-              { id: "u", rotulo: "Última compra", valor: (f) => f.ultima, render: (f) => <span className="fraco">{relativo(f.ultima, hoje)}</span> },
+              { id: "u", rotulo: "Última compra", valor: (f) => f.ultima, render: (f) => <span className="fraco">{f.ultima ? relativo(f.ultima, hoje) : "ainda não"}</span> },
             ]}
           />
         </Cartao>
@@ -231,14 +244,21 @@ export function Clientes() {
   );
 }
 
-function ClienteGaveta({ f, fechar }: { f: FichaCliente; fechar: () => void }) {
-  const { b, hoje } = useApp();
+function ClienteGaveta({ f, fechar }: { f: Ficha; fechar: () => void }) {
+  const { b, hoje, edita, loja, real } = useApp();
+  const [editar, setEditar] = useState(false);
   const pedidos = b.pedidos.filter((p) => p.clienteId === f.cliente.id).slice().reverse();
   const c = f.cliente;
+  if (editar) return <FormCadastro cad={CADASTROS.clientes} item={c} fechar={fechar} />;
   return (
-    <Gaveta titulo={c.nome} sub={`${c.cidade} · cliente desde ${dataMedia(c.criadoEm)} · veio por ${c.origem}`} fechar={fechar}>
+    <Gaveta
+      titulo={c.nome}
+      sub={[c.cidade, `cliente desde ${dataMedia(c.criadoEm)}`, c.origem && `veio por ${c.origem}`].filter(Boolean).join(" · ")}
+      fechar={fechar}
+      pe={edita("clientes") ? <><button className="btn claro" onClick={() => setEditar(true)}>Editar cadastro</button>{real && <BotaoWhats tel={c.telefone} texto={`Oi, ${c.nome.split(" ")[0]}! Aqui é da ${loja.nome}.`} classe="btn menta" />}</> : undefined}
+    >
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Etq tom={TOM_GRUPO[f.grupo]}>{GRUPOS[f.grupo].nome}</Etq>
+        <Etq tom={TOM_GRUPO[f.grupo]}>{infoGrupo(f.grupo).nome}</Etq>
         <Etq tom={c.aceiteWhatsapp ? "bom" : ""} icone={c.aceiteWhatsapp ? "check" : "x"}>WhatsApp</Etq>
         <Etq tom={c.aceiteEmail ? "bom" : ""} icone={c.aceiteEmail ? "check" : "x"}>E-mail</Etq>
         {c.tags.map((t) => <Etq key={t}>{t}</Etq>)}
@@ -248,12 +268,12 @@ function ClienteGaveta({ f, fechar }: { f: FichaCliente; fechar: () => void }) {
         <Kpi rotulo="Total" valor={reais0(f.total)} />
         <Kpi rotulo="Ticket" valor={reais0(f.ticket)} />
       </div>
-      <p className="sub">Costuma voltar a cada {f.ciclo} dias. Última compra {relativo(f.ultima, hoje)}. <b>Próxima ação:</b> {GRUPOS[f.grupo].acao}</p>
+      <p className="sub">{f.pedidos > 1 && `Costuma voltar a cada ${f.ciclo} dias. `}{f.ultima && `Última compra ${relativo(f.ultima, hoje)}. `}<b>Próxima ação:</b> {infoGrupo(f.grupo).acao}</p>
       <ul className="lista-linhas">
-        <li><span className="cresce">Telefone</span><span>{c.telefone}</span></li>
-        <li><span className="cresce">E-mail</span><span>{c.email}</span></li>
+        <li><span className="cresce">Telefone</span><span>{c.telefone || "não informado"}</span></li>
+        <li><span className="cresce">E-mail</span><span>{c.email || "não informado"}</span></li>
       </ul>
-      <div>
+      {pedidos.length > 0 && <div>
         <h3 style={{ fontSize: 15, marginBottom: 6 }}>Pedidos</h3>
         <ul className="lista-linhas">
           {pedidos.slice(0, 12).map((p) => (
@@ -263,7 +283,7 @@ function ClienteGaveta({ f, fechar }: { f: FichaCliente; fechar: () => void }) {
             </li>
           ))}
         </ul>
-      </div>
+      </div>}
     </Gaveta>
   );
 }
@@ -276,20 +296,21 @@ const STATUS_PIXEL: Record<Pixel["status"], { nome: string; tom: Tom; icone: str
 const NOME_PLATAFORMA: Record<Pixel["plataforma"], string> = { meta: "Meta (Facebook e Instagram)", ga4: "Google Analytics 4", "google-ads": "Google Ads", tiktok: "TikTok" };
 
 export function Rastreamento() {
-  const { b } = useApp();
-  if (!b.pixels.length) return <><Cabecalho titulo="Pixels e rastreamento" /><Aviso>Esta loja ainda não tem site ligado ao sistema.</Aviso></>;
+  const { b, edita, real } = useApp();
+  const [editar, setEditar] = useState<Pixel | null>(null);
+  if (!b.pixels.length) return <><Cabecalho titulo="Pixels e rastreamento" acoes={real && <AcoesCadastro cad={CADASTROS.pixels} />} /><Aviso>{real ? "Registre aqui cada ferramenta de medição da loja (Pixel da Meta, Google Analytics, Google Ads, TikTok), a situação e o que precisa arrumar. A conferência automática com as plataformas ainda não está ligada." : "Esta loja ainda não tem site ligado ao sistema."}</Aviso></>;
   const comProblema = b.pixels.filter((x) => x.status !== "ok");
   return (
     <>
-      <Cabecalho titulo="Pixels e rastreamento" frase="Se as plataformas de anúncio não contam a venda certo, otimizam para o público errado. Aqui o sistema compara o que aconteceu no site com o que cada plataforma recebeu." />
+      <Cabecalho titulo="Pixels e rastreamento" frase={`Se as plataformas de anúncio não contam a venda certo, otimizam para o público errado.${real ? " Aqui fica a situação de cada ferramenta e o que falta arrumar." : " Aqui o sistema compara o que aconteceu no site com o que cada plataforma recebeu."}`} acoes={real && <AcoesCadastro cad={CADASTROS.pixels} />} />
       {comProblema.length > 0 && <Aviso amarelo icone="alerta">{comProblema.length} {comProblema.length === 1 ? "ferramenta precisa" : "ferramentas precisam"} de atenção. A E‑Company corrige na conta de anúncios e no site; o dono só precisa liberar o acesso.</Aviso>}
       <div className="grade g2">
         {b.pixels.map((x) => {
           const st = STATUS_PIXEL[x.status];
           return (
-            <Cartao key={x.id} titulo={x.nome} sub={`${NOME_PLATAFORMA[x.plataforma]} · ${x.identificador}`} acoes={<Etq tom={st.tom} icone={st.icone}>{st.nome}</Etq>}>
-              <p className="sub">{x.ultimoEvento === "nunca" ? "Nenhum evento recebido" : `Último evento ${x.ultimoEvento}`}{x.qualidade !== undefined ? ` · qualidade da correspondência ${x.qualidade.toLocaleString("pt-BR")} de 10` : ""}</p>
-              <div className="tabela-caixa" style={{ marginTop: 12 }}>
+            <Cartao key={x.id} titulo={x.nome} sub={[NOME_PLATAFORMA[x.plataforma], x.identificador].filter(Boolean).join(" · ")} acoes={<Etq tom={st.tom} icone={st.icone}>{st.nome}</Etq>}>
+              {!real && <p className="sub">{x.ultimoEvento === "nunca" ? "Nenhum evento recebido" : `Último evento ${x.ultimoEvento}`}{x.qualidade !== undefined ? ` · qualidade da correspondência ${x.qualidade.toLocaleString("pt-BR")} de 10` : ""}</p>}
+              {x.eventos.length > 0 && <div className="tabela-caixa" style={{ marginTop: 12 }}>
                 <table className="tabela">
                   <thead><tr><th>Evento (ontem)</th><th className="dir">No site</th><th className="dir">Na plataforma</th><th className="dir">Diferença</th></tr></thead>
                   <tbody>
@@ -307,7 +328,9 @@ export function Rastreamento() {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </div>}
+              {real && !x.problemas.length && <p className="sub">Nada anotado para arrumar.</p>}
+              {real && edita("rastreamento") && <button className="btn claro pq" style={{ marginTop: 10 }} onClick={() => setEditar(x)}>Editar</button>}
               {x.problemas.length > 0 && (
                 <ul style={{ marginTop: 12, display: "grid", gap: 6 }}>
                   {x.problemas.map((pr) => <li key={pr} style={{ display: "flex", gap: 8, fontSize: 14 }}><Icone nome="alerta" className="p" /><span>{pr}</span></li>)}
@@ -317,13 +340,14 @@ export function Rastreamento() {
           );
         })}
       </div>
-      <Cartao className="mt" titulo="O que o sistema confere todo dia">
+      {editar && <FormCadastro cad={CADASTROS.pixels} item={editar} fechar={() => setEditar(null)} />}
+      {!real && <Cartao className="mt" titulo="O que o sistema confere todo dia">
         <ul className="grade g2" style={{ display: "grid" }}>
           {["Se cada ferramenta recebeu eventos nas últimas 24 horas", "Compra no site contra compra na plataforma (diferença acima de 15% vira alerta)", "Evento de compra com valor e moeda", "Dados de correspondência (e-mail e telefone criptografados) só de quem aceitou os cookies", "Eventos em dobro, que inflam o resultado dos anúncios", "Parâmetros de campanha (UTM) chegando no Analytics"].map((t) => (
             <li key={t} style={{ display: "flex", gap: 8, fontSize: 14 }}><Icone nome="check" className="p" /><span>{t}</span></li>
           ))}
         </ul>
-      </Cartao>
+      </Cartao>}
     </>
   );
 }

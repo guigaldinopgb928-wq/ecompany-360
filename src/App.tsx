@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ProvedorApp, useApp, useVersao } from "./Contexto";
 import { AREAS, MODULO, MODULOS, PAPEIS, PLANOS, equipeEcompany, planoLibera, planoQueLibera, podeVerLoja } from "./nucleo/acesso";
 import { dataMedia, iniciais } from "./nucleo/base";
@@ -6,12 +7,30 @@ import * as repo from "./nucleo/repo";
 import { tarefasDoDia } from "./nucleo/tarefas";
 import { USUARIOS, usuario as acharUsuario } from "./nucleo/usuarios";
 import { Icone } from "./ui/Icone";
+import { Conta, TrocarSenha, pedeConta, querConta, telaInicial } from "./telas/Conta";
 import { TELAS } from "./telas/indice";
 
 const SITE = "https://ecompany-site-steel.vercel.app";
 
 export default function App() {
   useVersao();
+  // dois jeitos de usar: a demonstração, aberta a todos, e o sistema com login
+  const [conta, setConta] = useState(querConta);
+  useEffect(() => {
+    const f = () => pedeConta() && setConta(true);
+    addEventListener("hashchange", f);
+    return () => removeEventListener("hashchange", f);
+  }, []);
+  if (conta)
+    return (
+      <Conta demonstracao={() => setConta(false)}>
+        <Estrutura />
+      </Conta>
+    );
+  return <Demonstracao />;
+}
+
+function Demonstracao() {
   const s = repo.sessao();
   const u = s ? acharUsuario(s.usuarioId) : undefined;
   if (!s || !u) return <Entrada />;
@@ -41,7 +60,7 @@ function Entrada() {
   const entrar = (id: string) => {
     const u = acharUsuario(id)!;
     const loja = u.lojaId ?? (u.lojas?.[0] ?? lojas[0].id);
-    location.hash = u.papel === "contador" ? "#/impostos" : u.papel === "estoque" ? "#/estoque" : u.papel === "atendimento" ? "#/atendimento" : "#/hoje";
+    location.hash = `#/${telaInicial(u.papel)}`;
     repo.definirSessao({ usuarioId: id, lojaId: loja });
   };
   const grupo = (titulo: string, ids: string[]) => (
@@ -79,11 +98,12 @@ function Entrada() {
               <span key={p}>{p}</span>
             ))}
           </div>
+          <a className="btn menta entrar-conta" href="#/entrar">Entrar com a minha conta<Icone nome="seta" className="p" /></a>
           <p className="nota-demo">Demonstração com empresas, pessoas e números fictícios. Cada perfil ao lado mostra o sistema do jeito que aquela pessoa vê: o plano da loja libera as áreas e o cargo define o que cada um pode fazer.</p>
         </div>
         <section className="perfis" aria-label="Escolha com quem entrar">
-          <h2>Entrar como</h2>
-          <p>Sem senha: é uma demonstração.</p>
+          <h2>Ver a demonstração como</h2>
+          <p>Sem senha, com dados fictícios.</p>
           {grupo("E‑Company", USUARIOS.filter((u) => equipeEcompany(u)).map((u) => u.id))}
           {grupo("Donos das lojas", USUARIOS.filter((u) => u.papel === "dono").map((u) => u.id))}
           {grupo("Equipe e contador da Casa Lume", USUARIOS.filter((u) => ["estoque", "atendimento", "contador"].includes(u.papel)).map((u) => u.id))}
@@ -96,7 +116,7 @@ function Entrada() {
 // ---------- estrutura: menu lateral, topo e a tela ----------
 
 function Estrutura() {
-  const { modulo, pode, usuario, loja, b, hoje, ir } = useApp();
+  const { modulo, pode, usuario, loja, b, hoje, ir, real } = useApp();
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [modulo]);
   const m = MODULO[modulo] ?? MODULO.hoje;
@@ -129,9 +149,11 @@ function Estrutura() {
             <b>{m.nome}</b>
           </div>
           <div className="espaco" />
-          <span className="selo-demo" title={`Retrato de um dia de operação (${dataMedia(hoje)}). Empresas, pessoas e números são fictícios.`}>
-            Demonstração · dados fictícios
-          </span>
+          {!real && (
+            <span className="selo-demo" title={`Retrato de um dia de operação (${dataMedia(hoje)}). Empresas, pessoas e números são fictícios.`}>
+              Demonstração · dados fictícios
+            </span>
+          )}
           {pode("assistente") === "editar" && m.id !== "assistente" && (
             <button className="btn claro pq" onClick={() => ir("assistente")}>
               <Icone nome="brilho" className="p" />
@@ -148,8 +170,9 @@ function Estrutura() {
 }
 
 function Lateral({ pendentes }: { pendentes: number }) {
-  const { usuario, loja, modulo, pode, ir, trocarLoja, sair } = useApp();
+  const { usuario, loja, modulo, pode, ir, trocarLoja, sair, real, avisar } = useApp();
   const [lojasAbertas, setLojasAbertas] = useState(false);
+  const [senha, setSenha] = useState(false);
   const lojas = repo.lojas().filter((l) => podeVerLoja(usuario, l));
   return (
     <nav className="lateral" aria-label="Menu principal">
@@ -225,11 +248,16 @@ function Lateral({ pendentes }: { pendentes: number }) {
             <span>{PAPEIS[usuario.papel].nome}</span>
           </span>
         </div>
-        <button onClick={sair}>Trocar de perfil</button>
+        {real && <button onClick={() => setSenha(true)}>Trocar senha</button>}
+        <button onClick={sair}>{real ? "Sair" : "Trocar de perfil"}</button>
       </div>
+      {senha && <Portal><TrocarSenha fechar={() => setSenha(false)} avisar={avisar} /></Portal>}
     </nav>
   );
 }
+
+/** Fora do menu: a lateral tem posição própria e prenderia a gaveta dentro dela. */
+const Portal = ({ children }: { children: ReactNode }) => createPortal(children, document.body);
 
 function Bloqueado({ id }: { id: string }) {
   const { loja } = useApp();

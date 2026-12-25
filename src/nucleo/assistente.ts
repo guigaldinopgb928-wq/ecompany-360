@@ -36,6 +36,7 @@ const INTENCOES: Intencao[] = [
       const fim = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
       const proj = (feito / dias) * fim;
       const meta = b.loja.metaMensal;
+      if (!meta) return R([`Até agora o mês fez ${reais0(feito)}, e no ritmo atual fecha perto de ${reais0(proj)}. A loja ainda não tem meta: defina em Lucro e DRE, no botão Ajustar meta.`], { links: [{ modulo: "lucro", rotulo: "Abrir Lucro e DRE" }] });
       return R(
         [
           `Até agora o mês fez ${reais0(feito)}, ${pct(feito / meta, 0)} da meta de ${reais0(meta)}.`,
@@ -55,10 +56,11 @@ const INTENCOES: Intencao[] = [
       const a = resumoVendas(b, p);
       const z = resumoVendas(b, anterior(p));
       const top = rankingProdutos(b, p)[0];
+      if (!a.pedidos && !z.pedidos) return R(["Não há pedidos nas últimas duas semanas. Lance ou importe os pedidos para eu acompanhar as vendas."], { links: [{ modulo: "pedidos", rotulo: "Abrir Pedidos" }] });
       const v = z.faturamento ? a.faturamento / z.faturamento - 1 : 0;
       return R(
         [
-          `Nos últimos 7 dias foram ${reais0(a.faturamento)} em ${a.pedidos} pedidos, ${v >= 0 ? "alta" : "queda"} de ${pct(Math.abs(v), 0)} sobre os 7 dias anteriores.`,
+          `Nos últimos 7 dias foram ${reais0(a.faturamento)} em ${a.pedidos} pedidos${z.faturamento ? `, ${v >= 0 ? "alta" : "queda"} de ${pct(Math.abs(v), 0)} sobre os 7 dias anteriores` : ". Nos 7 dias anteriores não houve venda"}.`,
           `O ticket médio ficou em ${reais0(a.ticket)} e ${a.novos} pedidos vieram de clientes novos.${top ? ` O produto que mais faturou foi ${top.produto.nome} (${reais0(top.receita)}).` : ""}`,
         ],
         { numeros: [{ rotulo: "Faturamento", valor: reais0(a.faturamento) }, { rotulo: "Pedidos", valor: String(a.pedidos) }, { rotulo: "Ticket médio", valor: reais0(a.ticket) }], links: [{ modulo: "vendas", rotulo: "Abrir Vendas" }] },
@@ -92,9 +94,11 @@ const INTENCOES: Intencao[] = [
     id: "anuncios",
     palavras: ["campanha", "anuncio", "anuncios", "cortar", "pausar", "trafego", "roas", "meta ads", "google ads", "verba"],
     responder: (b, hoje) => {
-      if (!b.campanhas.length) return R(["Esta loja não tem campanhas de anúncio ligadas ao sistema."]);
+      if (!b.campanhas.length) return R(["Esta loja não tem campanhas de anúncio ligadas ao sistema."], b.loja.ficticia ? {} : { links: [{ modulo: "anuncios", rotulo: "Importar em Anúncios" }] });
       const p = periodoAnuncios(hoje, 14);
       const lista = b.campanhas.map((c) => ({ c, d: derivados(totais(diasDe(c, p))), t: totais(diasDe(c, p)) })).filter((x) => x.t.gasto > 0);
+      if (!lista.length) return R(["Nenhuma campanha teve investimento nos últimos 14 dias. Se elas estão rodando, importe a planilha mais recente do gerenciador."], { links: [{ modulo: "anuncios", rotulo: "Abrir Anúncios" }] });
+      if (lista.length === 1) return R([`Nos últimos 14 dias só "${lista[0].c.nome}" teve investimento: ${reais0(lista[0].t.gasto)}, com retorno de ${lista[0].d.roas.toFixed(1).replace(".", ",")} para cada R$ 1.`, ...alertasAnuncios(b, hoje).map((a) => a.detalhe)], { links: [{ modulo: "anuncios", rotulo: "Abrir Anúncios" }] });
       const pior = [...lista].sort((x, y) => x.d.roas - y.d.roas)[0];
       const melhor = [...lista].sort((x, y) => y.d.roas - x.d.roas)[0];
       const alertas = alertasAnuncios(b, hoje);
@@ -183,7 +187,8 @@ const INTENCOES: Intencao[] = [
     palavras: ["devendo", "deve", "cobranca", "cobrar", "inadimpl", "boleto", "atrasado"],
     responder: (b, hoje) => {
       const v = b.cobrancas.filter((c) => c.status !== "paga" && c.status !== "cancelada" && c.vencimento < hoje);
-      return R([`${v.length} cobranças vencidas somam ${reais0(soma(v, (c) => c.valor))}. A régua manda lembrete no WhatsApp e segunda via por e-mail, sem constranger o cliente.`], { links: [{ modulo: "cobranca", rotulo: "Abrir Cobrança" }] });
+      if (!v.length) return R(["Nenhuma cobrança vencida hoje."], { links: [{ modulo: "cobranca", rotulo: "Abrir Cobrança" }] });
+      return R([`${v.length === 1 ? "1 cobrança vencida soma" : `${v.length} cobranças vencidas somam`} ${reais0(soma(v, (c) => c.valor))}. ${b.loja.ficticia ? "A régua manda lembrete no WhatsApp e segunda via por e-mail, sem constranger o cliente." : "A mensagem de cada uma já está escrita, conforme os dias de atraso: é só abrir e enviar."}`], { links: [{ modulo: "cobranca", rotulo: "Abrir Cobrança" }] });
     },
   },
 ];
@@ -200,7 +205,7 @@ export function responderLocal(pergunta: string, b: Banco, hoje: string): Respos
     }
   }
   if (!melhor)
-    return R(["Nesta demonstração eu respondo sobre vendas, clientes que você está perdendo, anúncios, estoque, lucro, cobrança, reforma tributária e produtos para vender. Com a IA ligada, a conversa é livre."], {
+    return R([`${b.loja.ficticia ? "Nesta demonstração eu" : "Eu"} respondo sobre vendas, clientes que você está perdendo, anúncios, estoque, lucro, cobrança, reforma tributária e produtos para vender. Com a IA ligada, a conversa é livre.`], {
       links: [{ modulo: "hoje", rotulo: "Voltar para Hoje" }],
     });
   return melhor.responder(b, hoje);
@@ -233,7 +238,7 @@ export async function perguntar(pergunta: string, b: Banco, hoje: string): Promi
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ pergunta: pergunta.slice(0, 1200), contexto: contextoParaIA(b, hoje) }),
     });
-    if (r.status === 503 || r.status === 404) iaDesligada = true;
+    if (r.status === 503 || r.status === 404 || r.status === 401) iaDesligada = true;
     if (r.ok) {
       const j = (await r.json()) as { texto?: string };
       if (j.texto) return { texto: j.texto.split(/\n{2,}/), fonte: "ia" };

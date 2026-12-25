@@ -21,7 +21,9 @@ export type Loja = {
   desligados: string[];
   metaMensal: number;
   custoFixoMensal: number;
-  ficticia: true;
+  ficticia: boolean; // loja da demonstração
+  /** diferença entre o que foi lançado e o que há de fato na conta (loja real) */
+  saldoAjuste?: number;
 };
 
 export type Fornecedor = {
@@ -236,6 +238,8 @@ export type CampanhaMensagem = {
   receita: number;
   descadastros: number;
   cupom?: string;
+  grupo?: string; // grupo de clientes escolhido
+  feitos?: string[]; // clientes já chamados, no envio um a um
 };
 
 export type AutomacaoEmail = { id: string; nome: string; gatilho: string; ativa: boolean; enviados30: number; receita30: number; abertura: number };
@@ -297,6 +301,7 @@ export type EmpresaProspectada = {
   instagram: boolean;
   status: "nova" | "abordada" | "respondeu" | "reuniao" | "cliente" | "descartada";
   busca: string;
+  telefone?: string;
 };
 
 export type Mensagem = { autor: "cliente" | "ia" | "equipe" | "nota"; texto: string; hora: string };

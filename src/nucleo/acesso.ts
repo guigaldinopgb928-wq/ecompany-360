@@ -2,8 +2,8 @@
 //  1. o PLANO da loja diz quais áreas estão liberadas (nível 1 a 4, cumulativo);
 //  2. o CARGO da pessoa diz o que ela vê e edita dentro do que o plano libera.
 // O administrador da E-Company vê tudo, de todas as lojas.
-// Aqui a regra roda no navegador (demonstração). Em produção a mesma tabela vira política
-// de acesso no banco (ver docs/ACESSO.md): a tela só esconde, quem barra é o servidor.
+// A tela usa esta tabela para esconder; quem barra é o servidor, com a mesma tabela
+// (regras.ts e servidor/dados.ts). Ver docs/ACESSO.md.
 
 import type { Loja, PlanoId } from "./tipos";
 

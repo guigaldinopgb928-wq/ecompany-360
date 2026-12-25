@@ -75,7 +75,11 @@ const DIA = 86400000;
  */
 export const DATA_DEMONSTRACAO = "2026-12-23";
 
+let dataReal = false;
+export const usarDataReal = (v: boolean) => void (dataReal = v);
+
 export function hojeISO(): string {
+  if (dataReal) return agoraISO();
   if (typeof location !== "undefined") {
     const p = new URLSearchParams(location.search).get("hoje");
     if (p && /^\d{4}-\d{2}-\d{2}$/.test(p)) return p;

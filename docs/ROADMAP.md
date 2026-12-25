@@ -1,26 +1,24 @@
 # Próximas etapas
 
-Em ordem. Cada etapa termina com o painel funcionando para um cliente real antes de a próxima começar.
+## Feito
 
-## 0. Demonstração (feita)
+- Demonstração com 34 telas, 4 lojas fictícias e 9 perfis.
+- Banco, login, lojas, pessoas, permissões no servidor e registro do que cada um fez.
+- Cadastro e importação por planilha de tudo o que as telas usam; pedido que baixa estoque e entra no caixa; NF-e pelo XML.
+- Campanhas, cobrança, avaliações e follow-up com a mensagem pronta e um clique por pessoa.
+- 55 testes automáticos.
 
-- 34 telas, 4 lojas fictícias, 9 perfis, níveis de acesso por plano e cargo.
-- Leitura de NF-e, simulação da reforma, relatório semanal de anúncios, alertas pelo ponto de equilíbrio.
-- Função do Assistente E com IA pronta, desligada.
-- 20 testes automáticos.
+Cada etapa abaixo termina com o painel funcionando para um cliente real antes de a próxima começar.
 
-## 1. Banco e login
+## 1. Conta mais segura
 
-- Postgres com a regra de acesso por linha de [ACESSO.md](ACESSO.md) e testes do banco para cada cargo.
-- Login com e-mail; segundo fator obrigatório para a equipe E‑Company.
-- `repo.ts` passa a ler e gravar no banco. As telas não mudam.
-- Registro de tudo o que for aprovado, alterado e enviado, sem apagar.
+- Segundo fator para a equipe E‑Company.
+- Recuperar a senha por e-mail (hoje o administrador gera uma senha provisória).
 
-## 2. Primeira loja real (plano Gestão da loja)
+## 2. Caixa e notas com menos trabalho
 
-- Importação do catálogo e do estoque atual (planilha ou plataforma).
-- Notas fiscais: XML enviado pelo painel ou lido da caixa de e-mail da loja.
-- Caixa e contas a partir do extrato (arquivo OFX) ou lançamento manual.
+- Importar o extrato do banco (arquivo OFX) e conciliar com as contas.
+- Notas do fornecedor lidas da caixa de e-mail ou com o certificado da loja.
 
 ## 3. Loja virtual e anúncios (plano Ecom)
 
@@ -33,13 +31,13 @@ Em ordem. Cada etapa termina com o painel funcionando para um cliente real antes
 
 - WhatsApp Cloud API: modelos de mensagem aprovados pela Meta, envio só para quem aceitou, descadastro respeitado.
 - E-mail com domínio autenticado da loja.
-- Automações rodando no servidor, com fila e aprovação do dono antes de cada envio em massa.
+- Automações enviando pelo servidor, com fila e aprovação do dono antes de cada envio em massa.
 - Caixa única de conversas com a IA respondendo dúvidas de pedido e de produto e passando para a equipe quando não sabe.
 
 ## 5. IA e inteligência (plano AI Master)
 
 - Ligar o Assistente E (chave da Anthropic no projeto, limite de uso por loja, custo acompanhado por mês).
-- Garimpo de produtos a partir das buscas reais do site e das cotações dos fornecedores.
+- Buscas do site entrando sozinhas no garimpo de produtos.
 - Prospecção com a API do Google Places, que cobra por busca: custo mostrado antes de cada pesquisa.
 - Revisão da tela de impostos a cada decisão nova da reforma ([REFORMA-TRIBUTARIA.md](REFORMA-TRIBUTARIA.md)).
 

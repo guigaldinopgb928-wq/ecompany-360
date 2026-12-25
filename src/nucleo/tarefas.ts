@@ -1,6 +1,6 @@
 // O que as automações prepararam para o dono aprovar. Cada tarefa nasce dos dados do dia,
-// diz o porquê com números e, quando aprovada, faz a mudança no banco (ou, na demonstração,
-// registra o que seria enviado). Nada sai para o cliente final sem aprovação.
+// diz o porquê com números e, na demonstração, faz a mudança quando aprovada. Na loja de verdade a
+// tarefa leva à tela com tudo pronto (lista de compra, mensagem escrita): quem envia é a pessoa.
 
 import { diasEntre, reais0, somarDias, soma, pct } from "./base";
 import { alertasAnuncios, contarGrupos, fichasClientes, fichasEstoque, funil, periodo } from "./calculos";
@@ -19,9 +19,12 @@ export type Tarefa = {
   efeito?: (lojaId: string) => string; // devolve o texto do que foi feito
 };
 
+const NO_GERENCIADOR = "A mudança é feita no gerenciador de anúncios; aqui fica o registro.";
+
 export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
   const out: Tarefa[] = [];
   const dia = hoje;
+  const real = !b.loja.ficticia;
 
   // pedidos para separar
   const separar = b.pedidos.filter((p) => p.status === "pago" || p.status === "separando");
@@ -40,8 +43,8 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
       titulo: repor.length === 1 ? "Repor 1 produto antes que falte" : `Repor ${repor.length} produtos antes que faltem`,
       porque: `${frasesRepor(repor.filter((f) => f.situacao === "zerado").length, repor.filter((f) => f.situacao === "acabando").length)} A sugestão considera a venda dos últimos 30 dias e o prazo de cada fornecedor.`,
       impacto: vendaPerdida > 0 ? `${reais0(vendaPerdida)} de venda em risco por semana` : `${reais0(valor)} em compras sugeridas`,
-      acao: "Aprovar pedido de compra",
-      tipo: "aprovar",
+      acao: real ? "Ver lista de compra" : "Aprovar pedido de compra",
+      tipo: real ? "abrir" : "aprovar",
       peso: 80,
       efeito: (lojaId) => {
         repo.registrar({ usuario: "", loja: lojaId, acao: `Pedido de compra aprovado: ${repor.length} produtos, ${reais0(valor)}`, modulo: "estoque" });
@@ -53,7 +56,7 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
   // notas importadas aguardando conferência
   const notas = b.notas.filter((n) => n.status === "importada");
   if (notas.length)
-    out.push({ id: `notas-${dia}`, modulo: "notas", titulo: notas.length === 1 ? "1 nota de fornecedor para conferir" : `${notas.length} notas de fornecedor para conferir`, porque: `Chegaram ${reais0(soma(notas, (n) => n.valor))} em mercadoria. Uma delas veio com custo maior que o da última compra.`, acao: "Conferir notas", tipo: "abrir", peso: 70 });
+    out.push({ id: `notas-${dia}`, modulo: "notas", titulo: notas.length === 1 ? "1 nota de fornecedor para conferir" : `${notas.length} notas de fornecedor para conferir`, porque: `Chegaram ${reais0(soma(notas, (n) => n.valor))} em mercadoria.${real ? " Conferir lança no estoque e atualiza o custo." : " Uma delas veio com custo maior que o da última compra."}`, acao: "Conferir notas", tipo: "abrir", peso: 70 });
 
   // cobrança
   const vencidas = b.cobrancas.filter((c) => c.status === "aberta" && c.vencimento < hoje);
@@ -63,10 +66,10 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
       id: `cobrar-${dia}`,
       modulo: "cobranca",
       titulo: vencidas.length === 1 ? "Mandar lembrete para 1 boleto vencido" : `Mandar lembrete para ${vencidas.length} boletos vencidos`,
-      porque: `Somam ${reais0(soma(vencidas, (c) => c.valor))}. Cada cliente recebe a próxima mensagem da régua, sem repetir a anterior.`,
+      porque: `Somam ${reais0(soma(vencidas, (c) => c.valor))}. ${real ? "A próxima mensagem de cada um já está escrita: é abrir o WhatsApp e enviar." : "Cada cliente recebe a próxima mensagem da régua, sem repetir a anterior."}`,
       impacto: `${reais0(soma(vencidas, (c) => c.valor))} a receber`,
-      acao: "Aprovar envio",
-      tipo: "aprovar",
+      acao: real ? "Abrir cobrança" : "Aprovar envio",
+      tipo: real ? "abrir" : "aprovar",
       peso: 85,
       efeito: (lojaId) => {
         const mud = vencidas.map((c) => {
@@ -84,16 +87,16 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
   const fichas = fichasClientes(b, hoje);
   const grupos = contarGrupos(fichas);
   const emRisco = fichas.filter((f) => f.grupo === "em-risco" && f.cliente.aceiteWhatsapp);
-  if (emRisco.length >= 5) {
+  if (emRisco.length >= (real ? 1 : 5)) {
     const ticket = soma(emRisco, (f) => f.ticket) / emRisco.length;
     out.push({
       id: `reativar-${dia}`,
       modulo: "reativacao",
       titulo: emRisco.length === 1 ? "Chamar de volta 1 bom cliente que está demorando" : `Chamar de volta ${emRisco.length} bons clientes que estão demorando`,
-      porque: `Compravam com frequência e já passaram do tempo normal de voltar. Só entra quem aceitou receber WhatsApp. Grupo "Sumidos" tem mais ${grupos.sumidos.n}.`,
-      impacto: `Se 12% voltarem: ${reais0(emRisco.length * 0.12 * ticket)}`,
-      acao: "Aprovar mensagens",
-      tipo: "aprovar",
+      porque: `Compravam com frequência e já passaram do tempo normal de voltar. Só entra quem aceitou receber WhatsApp.${grupos.sumidos.n ? ` Grupo "Sumidos" tem mais ${grupos.sumidos.n}.` : ""}`,
+      impacto: real ? `Já compraram ${reais0(soma(emRisco, (f) => f.total))}` : `Se 12% voltarem: ${reais0(emRisco.length * 0.12 * ticket)}`,
+      acao: real ? "Preparar mensagens" : "Aprovar mensagens",
+      tipo: real ? "abrir" : "aprovar",
       peso: 75,
       efeito: (lojaId) => {
         repo.criar(lojaId, "mensagens", {
@@ -127,10 +130,10 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
         id: `pausar-${a.campanhaId}-${dia}`,
         modulo: "anuncios",
         titulo: `Reduzir a verba de "${c.nome}" pela metade`,
-        porque: a.detalhe,
+        porque: real ? `${a.detalhe} ${NO_GERENCIADOR}` : a.detalhe,
         impacto: `Libera ${reais0(c.orcamentoDia * 0.5 * 30)} por mês`,
-        acao: "Aprovar redução",
-        tipo: "aprovar",
+        acao: real ? "Ver campanha" : "Aprovar redução",
+        tipo: real ? "abrir" : "aprovar",
         peso: 72,
         efeito: (lojaId) => {
           repo.alterar(lojaId, "campanhas", c.id, { orcamentoDia: Math.round(c.orcamentoDia * 0.5) });
@@ -142,10 +145,10 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
         id: `escalar-${a.campanhaId}-${dia}`,
         modulo: "anuncios",
         titulo: `Subir 20% a verba de "${c.nome}"`,
-        porque: a.detalhe,
+        porque: real ? `${a.detalhe} ${NO_GERENCIADOR}` : a.detalhe,
         impacto: `+${reais0(c.orcamentoDia * 0.2)} por dia`,
-        acao: "Aprovar aumento",
-        tipo: "aprovar",
+        acao: real ? "Ver campanha" : "Aprovar aumento",
+        tipo: real ? "abrir" : "aprovar",
         peso: 55,
         efeito: (lojaId) => {
           repo.alterar(lojaId, "campanhas", c.id, { orcamentoDia: Math.round(c.orcamentoDia * 1.2) });
@@ -187,8 +190,8 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
       titulo: atrasados.length === 1 ? "Retornar 1 orçamento que está esperando" : `Retornar ${atrasados.length} orçamentos que estão esperando`,
       porque: `Somam ${reais0(soma(atrasados, (l) => l.valor))} em propostas. A mensagem de retorno já está escrita para cada um.`,
       impacto: `${reais0(soma(atrasados, (l) => l.valor))} em aberto`,
-      acao: "Aprovar retornos",
-      tipo: "aprovar",
+      acao: real ? "Ver retornos" : "Aprovar retornos",
+      tipo: real ? "abrir" : "aprovar",
       peso: 78,
       efeito: (lojaId) => {
         repo.mudar(
@@ -201,7 +204,7 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
 
   // atendimento aguardando equipe
   const aguardando = b.conversas.filter((c) => c.status === "aguardando");
-  if (aguardando.length) out.push({ id: `conversas-${dia}`, modulo: "atendimento", titulo: aguardando.length === 1 ? "1 conversa esperando alguém da equipe" : `${aguardando.length} conversas esperando alguém da equipe`, porque: `A IA respondeu e passou para a equipe: ${[...new Set(aguardando.map((c) => c.assunto.toLowerCase()))].join(", ")}.`, acao: "Abrir atendimento", tipo: "abrir", peso: 88 });
+  if (aguardando.length) out.push({ id: `conversas-${dia}`, modulo: "atendimento", titulo: aguardando.length === 1 ? "1 conversa esperando alguém da equipe" : `${aguardando.length} conversas esperando alguém da equipe`, porque: `${real ? "Assuntos" : "A IA respondeu e passou para a equipe"}: ${[...new Set(aguardando.map((c) => c.assunto.toLowerCase()))].join(", ")}.`, acao: "Abrir atendimento", tipo: "abrir", peso: 88 });
 
   // avaliações ruins sem resolver
   const ruins = b.avaliacoes.filter((a) => a.nota !== undefined && a.nota <= 3 && !a.resolvida);
@@ -214,7 +217,7 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
   // reforma tributária
   if (hoje < "2027-03-01") {
     const semConferir = b.produtos.filter((p) => !p.classeConferida).length;
-    out.push({ id: `reforma-${dia}`, modulo: "impostos", titulo: `A CBS começa em ${diasEntre(hoje, "2027-03-01")} dias`, porque: `Em 1º de março de 2027 o PIS e a Cofins acabam. ${semConferir ? `${semConferir} produtos ainda estão com a classe de imposto sem conferência.` : "Todos os produtos estão com a classe conferida."}`, acao: "Ver a preparação", tipo: "abrir", peso: 52 });
+    out.push({ id: `reforma-${dia}`, modulo: "impostos", titulo: `A CBS começa em ${diasEntre(hoje, "2027-03-01")} dias`, porque: `Em 1º de março de 2027 o PIS e a Cofins acabam. ${semConferir ? `${semConferir} produtos ainda estão com a classe de imposto sem conferência.` : b.produtos.length ? "Todos os produtos estão com a classe conferida." : "Cadastre os produtos para ver o efeito na sua loja."}`, acao: "Ver a preparação", tipo: "abrir", peso: 52 });
   }
 
   return out.sort((a, z) => z.peso - a.peso);
@@ -223,6 +226,15 @@ export function tarefasDoDia(b: Banco, hoje: string): Tarefa[] {
 /** O que os robôs fizeram nos últimos 30 dias, para o painel "trabalhando por você". */
 export function trabalhoDasAutomacoes(b: Banco, hoje: string) {
   const p30 = periodo(hoje, 30);
+  if (!b.loja.ficticia) {
+    const mv = b.movimentos.filter((m) => m.data >= p30.de);
+    return [
+      { modulo: "estoque", rotulo: "baixas de estoque feitas pela venda", valor: mv.filter((m) => m.origem === "venda" && m.tipo === "saida").length },
+      { modulo: "notas", rotulo: "entradas lançadas pela nota do fornecedor", valor: mv.filter((m) => m.origem === "nota").length },
+      { modulo: "cobranca", rotulo: "mensagens de cobrança preparadas", valor: soma(b.cobrancas, (c) => c.etapas.length) },
+      { modulo: "whatsapp", rotulo: "mensagens de campanha preparadas", valor: soma(b.mensagens.filter((m) => m.data >= p30.de), (m) => m.feitos?.length ?? 0) },
+    ].filter((x) => x.valor > 0);
+  }
   const conversasIa = b.conversas.filter((c) => c.responsavel === "ia" && c.status === "resolvida").length;
   return [
     { modulo: "avisos", rotulo: "avisos de pedido enviados", valor: soma(b.avisos, (a) => a.enviados30) },

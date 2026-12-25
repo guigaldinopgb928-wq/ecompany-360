@@ -9,6 +9,8 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import process from "node:process";
+import { exigirLogin, limitar } from "../servidor/base/contas.js";
+import { Erro } from "../servidor/base/http.js";
 
 const MODELO = "claude-opus-5-6";
 const LIMITE_PERGUNTA = 1200; // caracteres
@@ -69,6 +71,17 @@ export async function POST(request: Request): Promise<Response> {
 
   const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "sem-ip";
   if (passouDoLimite(ip)) return json({ erro: "Muitas perguntas seguidas. Tente de novo daqui a pouco." }, 429);
+
+  // com o banco ligado, a IA (que é paga) só responde a quem entrou com a própria conta
+  if (process.env.DATABASE_URL) {
+    try {
+      const u = await exigirLogin(request);
+      await limitar(`ia:${u.id}`, 60, 60);
+    } catch (e) {
+      if (e instanceof Erro) return json({ erro: e.message }, e.status);
+      return json({ erro: "Não consegui conferir o acesso agora." }, 502);
+    }
+  }
 
   const bruto = await request.text();
   if (bruto.length > LIMITE_CORPO) return json({ erro: "Pedido grande demais." }, 413);

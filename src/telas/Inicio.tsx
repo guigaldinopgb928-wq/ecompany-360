@@ -16,9 +16,10 @@ function saudacao() {
 }
 
 export function Hoje() {
-  const { b, hoje, loja, usuario, pode, edita, ir, avisar, registrar } = useApp();
+  const { b, hoje, loja, usuario, pode, edita, ir, avisar, registrar, real } = useApp();
   const decisoes = repo.decisoes(loja.id);
-  const tarefas = useMemo(() => tarefasDoDia(b, hoje), [b, hoje]).filter((t) => pode(t.modulo) === "editar" || pode(t.modulo) === "ver");
+  const vigias = repo.preferencia<Record<string, boolean>>(`auto:${loja.id}`, {});
+  const tarefas = useMemo(() => tarefasDoDia(b, hoje), [b, hoje]).filter((t) => !(real && vigias[VIGIA[t.modulo]] === false)).filter((t) => pode(t.modulo) === "editar" || pode(t.modulo) === "ver");
   const abertas = tarefas.filter((t) => !decisoes[t.id]);
   const feitas = tarefas.filter((t) => decisoes[t.id]);
   const vHoje = resumoVendas(b, { de: hoje, ate: hoje });
@@ -38,7 +39,7 @@ export function Hoje() {
     const t = tarefas.find((x) => x.id === id)!;
     let msg = status === "recusada" ? "Sugestão descartada. Ela não volta hoje." : "Aprovado.";
     if (status === "aprovada" && t.efeito) msg = t.efeito(loja.id);
-    repo.decidir(loja.id, id, { status, quando: new Date().toISOString(), por: usuario.nome });
+    repo.decidir(loja.id, id, { status, quando: new Date().toISOString(), por: usuario.nome }, t.modulo);
     registrar(`${status === "aprovada" ? "Aprovou" : "Recusou"}: ${t.titulo}`, t.modulo);
     avisar(msg);
   };
@@ -47,17 +48,17 @@ export function Hoje() {
     <>
       <Cabecalho
         titulo={`${saudacao()}, ${primeiroNome}`}
-        frase={`${loja.nome}, ${dataCurta(hoje)}. ${abertas.length ? `As automações deixaram ${abertas.length} ${abertas.length === 1 ? "coisa pronta" : "coisas prontas"} para você decidir.` : "Nada esperando a sua decisão agora."}`}
+        frase={`${loja.nome}, ${dataCurta(hoje)}. ${abertas.length ? real ? `${abertas.length} ${abertas.length === 1 ? "assunto pede" : "assuntos pedem"} a sua atenção.` : `As automações deixaram ${abertas.length} ${abertas.length === 1 ? "coisa pronta" : "coisas prontas"} para você decidir.` : "Nada esperando a sua decisão agora."}`}
       />
       <div className="grade g4 kpis">
         <Cartao>
-          <Kpi rotulo="Vendido hoje, até agora" valor={reais0(vHoje.faturamento)} det={`${vHoje.pedidos} pedidos`} />
+          <Kpi rotulo="Vendido hoje, até agora" valor={reais0(vHoje.faturamento)} det={`${vHoje.pedidos} ${vHoje.pedidos === 1 ? "pedido" : "pedidos"}`} />
         </Cartao>
         <Cartao>
           <Kpi rotulo="Ontem" valor={reais0(vOntem.faturamento)} delta={<Delta v={variacao(vOntem.faturamento, media7)} />} det="contra a média de 7 dias" />
         </Cartao>
         <Cartao>
-          <Kpi rotulo="No mês" valor={reais0(vMes.faturamento)} det={`meta de ${reais0(loja.metaMensal)} · projeção ${reais0(projecao)}`} extra={<Progresso valor={vMes.faturamento / loja.metaMensal} menta={projecao >= loja.metaMensal} />} />
+          <Kpi rotulo="No mês" valor={reais0(vMes.faturamento)} det={`${loja.metaMensal ? `meta de ${reais0(loja.metaMensal)} · ` : ""}projeção ${reais0(projecao)}`} extra={loja.metaMensal > 0 && <Progresso valor={vMes.faturamento / loja.metaMensal} menta={projecao >= loja.metaMensal} />} />
         </Cartao>
         <Cartao>
           <Kpi rotulo="Ticket médio do mês" valor={reais0(vMes.ticket)} det={`${numero(vMes.pedidos)} pedidos · ${vMes.novos} clientes novos`} />
@@ -65,7 +66,8 @@ export function Hoje() {
       </div>
 
       <div className="grade g-2-1 mt">
-        <Cartao titulo="Para você decidir" sub="Cada item diz o porquê. Nada vai para o cliente sem a sua aprovação.">
+        <Cartao titulo={real ? "O que pede atenção" : "Para você decidir"} sub={real ? "O sistema olha os dados da loja e diz o porquê de cada item. Nada vai para o cliente sem você enviar." : "Cada item diz o porquê. Nada vai para o cliente sem a sua aprovação."}>
+          {real && <PrimeirosPassos />}
           {!abertas.length && <p className="sub">Tudo resolvido por hoje.</p>}
           <ul>
             {abertas.map((t) => {
@@ -96,10 +98,17 @@ export function Hoje() {
                         </button>
                       </>
                     ) : (
-                      <button className="btn claro pq" onClick={() => ir(t.modulo)}>
-                        {t.tipo === "aprovar" ? "Ver" : t.acao}
-                        <Icone nome="seta" className="p" />
-                      </button>
+                      <>
+                        <button className="btn claro pq" onClick={() => ir(t.modulo)}>
+                          {t.tipo === "aprovar" ? "Ver" : t.acao}
+                          <Icone nome="seta" className="p" />
+                        </button>
+                        {real && pode && (
+                          <button className="btn fantasma pq" onClick={() => decidir(t.id, "recusada")}>
+                            Hoje não
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </li>
@@ -120,7 +129,7 @@ export function Hoje() {
                     <div>
                       <b>{t.titulo}</b>
                       <p>
-                        {decisoes[t.id].status === "aprovada" ? "Aprovado" : "Recusado"} por {decisoes[t.id].por}
+                        {decisoes[t.id].status === "aprovada" ? "Aprovado" : real ? "Deixado para depois" : "Recusado"} por {decisoes[t.id].por}
                       </p>
                     </div>
                     <span />
@@ -132,7 +141,7 @@ export function Hoje() {
         </Cartao>
         <div className="grade" style={{ alignContent: "start" }}>
           {trabalho.length > 0 && (
-            <Cartao escuro titulo="Trabalhando pela loja" sub="O que as automações fizeram nos últimos 30 dias">
+            <Cartao escuro titulo="Trabalhando pela loja" sub={real ? "O que o sistema fez nos últimos 30 dias" : "O que as automações fizeram nos últimos 30 dias"}>
               <ul className="lista-linhas">
                 {trabalho.map((t) => (
                   <li key={t.rotulo} style={{ borderColor: "rgba(255,255,255,.1)" }}>
@@ -158,10 +167,39 @@ export function Hoje() {
   );
 }
 
+/** De qual vigia (tela Automações) vem cada tarefa: desligado lá, some daqui. */
+const VIGIA: Record<string, string> = { pedidos: "avisos", estoque: "estoque", notas: "notas", cobranca: "cobranca", reativacao: "reativacao", anuncios: "anuncios", funil: "anuncios", rastreamento: "pixels", leads: "followup", atendimento: "atendimento", avaliacoes: "avaliacao" };
+
+/** Loja nova: o que cadastrar primeiro, em ordem. Some quando tudo tem dado. */
+function PrimeirosPassos() {
+  const { b, loja, edita, ir } = useApp();
+  const passos = [
+    { m: "fornecedores", ok: b.fornecedores.length > 0, t: "Cadastre os fornecedores", d: "Com o prazo de entrega, o sistema sabe quando comprar." },
+    { m: "produtos", ok: b.produtos.length > 0, t: "Traga os produtos", d: "Importe a planilha da loja virtual ou cadastre um a um, com custo e estoque." },
+    { m: "clientes", ok: b.clientes.length > 0, t: "Traga os clientes", d: "Com quem autorizou receber mensagem, para as campanhas saírem certas." },
+    { m: "pedidos", ok: b.pedidos.length > 0, t: "Lance ou importe os pedidos", d: "Vendas, grupos de clientes, lucro e estoque são calculados a partir deles." },
+    { m: "financeiro", ok: b.lancamentos.some((l) => l.tipo === "saida"), t: "Lance as contas a pagar", d: "Aluguel, equipe, fornecedores: é o que mostra o caixa dos próximos 30 dias." },
+    { m: "lucro", ok: loja.metaMensal > 0, t: "Defina a meta do mês", d: "Em Lucro e DRE, no botão Ajustar meta." },
+  ].filter((p) => edita(p.m));
+  const faltam = passos.filter((p) => !p.ok);
+  if (!faltam.length || (faltam.length < 3 && b.pedidos.length > 20)) return null;
+  return (
+    <ul style={{ marginBottom: 10 }}>
+      {faltam.map((p) => (
+        <li className="tarefa" key={p.m}>
+          <span className="bola"><Icone nome={MODULO[p.m]?.icone ?? "info"} /></span>
+          <div><b>{p.t}</b><p>{p.d}</p></div>
+          <div className="botoes"><button className="btn menta pq" onClick={() => ir(p.m)}>Começar <Icone nome="seta" className="p" /></button></div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 type Msg = { de: "voce" | "e"; texto: string[]; r?: Resposta };
 
 export function Assistente() {
-  const { b, hoje, ir, pode, loja } = useApp();
+  const { b, hoje, ir, pode, loja, real } = useApp();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [texto, setTexto] = useState("");
   const [pensando, setPensando] = useState(false);
@@ -186,7 +224,7 @@ export function Assistente() {
       <Cabecalho titulo="Assistente E" frase={`Pergunte sobre a ${loja.nome} do jeito que perguntaria para um sócio. A resposta vem com os números e o caminho para agir.`} />
       {fonte !== "ia" && (
         <Aviso amarelo icone="info">
-          Nesta demonstração a IA está desligada: as respostas são calculadas pelo sistema, com as mesmas contas das telas. Com a chave da IA configurada na hospedagem, a conversa fica livre e o assistente usa os mesmos dados.
+          {real ? "As respostas são calculadas pelo sistema, com as mesmas contas das telas. A conversa livre com IA depende de uma chave paga, que ainda não foi ligada." : "Nesta demonstração a IA está desligada: as respostas são calculadas pelo sistema, com as mesmas contas das telas. Com a chave da IA configurada na hospedagem, a conversa fica livre e o assistente usa os mesmos dados."}
         </Aviso>
       )}
       <div className="grade g-2-1">

@@ -4,7 +4,7 @@ O sistema em que a E‑Company entrega o seu serviço para e-commerces e lojas d
 
 Cada loja vê só as áreas do plano que contratou. A E‑Company vê todas as lojas que atende.
 
-> **Estado atual (v0.1.0):** demonstração navegável com **dados fictícios**, fixados num dia de operação (23/12/2026). As integrações (Meta, Google, plataforma da loja, WhatsApp, e-mail, emissor de nota) ainda são simuladas e passam a ser reais na implantação de cada cliente. O Assistente E responde com cálculos do próprio sistema e já tem a função da IA pronta, desligada até a chave ser configurada. Ver [Estado atual](#estado-atual).
+> **Estado atual (v1.0.0):** sistema completo, com servidor, banco de dados e login. Cada loja tem os próprios dados e cada pessoa vê só o que o cargo e o plano permitem. A tela de entrada também abre uma **demonstração com dados fictícios**, sem senha. Os dados entram pela tela, por planilha ou pelo XML da nota; as ligações automáticas com serviços de fora estão em [Estado atual](#estado-atual).
 
 <p>
   <img src="docs/telas/01-hoje.png" width="49%" alt="Tela Hoje: o que aconteceu, o que vence e as tarefas que esperam aprovação">
@@ -47,6 +47,16 @@ São 34 telas. Os planos são cumulativos: cada um inclui tudo do anterior.
 
 Dentro do plano, o **cargo** de cada pessoa define o que ela vê e edita (dono, gerente, estoque, atendimento, marketing, contador). A E‑Company ainda pode liberar ou desligar uma área avulsa por loja. Regra completa em [docs/ACESSO.md](docs/ACESSO.md).
 
+## Usar com uma loja de verdade
+
+1. **Primeiro acesso.** O administrador abre o link de primeiro acesso, que funciona enquanto não existe nenhuma conta, e escolhe e-mail e senha.
+2. **Loja.** Em *Clientes E‑Company → Nova loja*, com o plano e o regime de imposto.
+3. **Pessoas.** Em *Usuários e acesso → Nova pessoa*. O sistema gera uma senha provisória, trocada no primeiro login.
+4. **Dados.** Produtos, clientes, fornecedores, contas, cobranças, leads, pedidos e resultados de anúncio entram por planilha (CSV do Excel, da plataforma da loja ou do gerenciador de anúncios), com prévia antes de gravar e sem duplicar se o arquivo for importado de novo. Notas entram pelo XML.
+5. **Dia a dia.** Um pedido lançado baixa o estoque, entra no caixa e, se for boleto, na régua de cobrança. Cancelar desfaz os três. A tela *Hoje* junta o que precisa de atenção.
+
+Mensagens de WhatsApp saem com um clique por pessoa: o sistema separa quem aceitou receber, escreve o texto e abre a conversa. Nada é enviado sozinho.
+
 ## Demonstração
 
 Quatro lojas fictícias, uma em cada plano:
@@ -58,20 +68,35 @@ Quatro lojas fictícias, uma em cada plano:
 | Ateliê Bruma | Moda feminina | Ecom | Simples Nacional |
 | Empório Serra Azul | Mercearia e empório | Gestão da loja | Simples Nacional |
 
-A primeira tela pergunta com quem entrar (o administrador da E‑Company, a especialista, cada dono, o estoque, o atendimento, o contador). **Trocar de perfil**, no menu lateral, volta para essa escolha e mostra o mesmo sistema do jeito que outra pessoa vê. Tudo o que for alterado fica salvo só no navegador; **Registro → Recomeçar a demonstração** volta ao início.
+A primeira tela pergunta com quem entrar. **Trocar de perfil**, no menu lateral, mostra o mesmo sistema do jeito que outra pessoa vê. A demonstração roda inteira no navegador e não toca no banco; **Registro → Recomeçar a demonstração** volta ao início.
 
 ## Início rápido
 
-Pré-requisito: Node.js 20 ou mais novo.
+Pré-requisito: Node.js 22 ou mais novo.
 
 ```powershell
 npm install
-npm run dev        # abre em http://localhost:5173
-npm test           # 20 testes: dados, acesso, impostos, nota fiscal e a função da IA
 npm run build      # confere os tipos e gera a pasta dist
+npm run servidor   # API + tela em http://localhost:4710, com um banco de teste em memória
+npm test           # 55 testes: servidor, permissões, planilhas, cálculos, impostos, nota fiscal e IA
+npm run dev        # tela com recarga automática (usa a API do comando acima)
 ```
 
-`?hoje=2027-01-20` no endereço muda o dia da demonstração.
+No computador, o primeiro acesso é `http://localhost:4710/#/primeiro-acesso/codigo-local`. Para guardar os dados entre uma execução e outra, defina `BANCO_LOCAL=./.banco`. `?hoje=2027-01-20` no endereço muda o dia da demonstração.
+
+### Publicar
+
+Projeto na Vercel com um banco Postgres (Neon, pelo Marketplace) e estas variáveis:
+
+| Variável | Para quê |
+|---|---|
+| `DATABASE_URL` | Endereço do banco (a integração preenche) |
+| `CHAVE_CIFRA` | Texto aleatório longo, usado para cifrar segredos |
+| `CODIGO_PRIMEIRO_ACESSO` | Código do link que cria a primeira conta |
+| `ENDERECO_PAINEL` | Endereço público do painel |
+| `ANTHROPIC_API_KEY` | Opcional, liga a IA do Assistente E |
+
+As tabelas são criadas sozinhas no primeiro uso.
 
 ### Ligar a IA do Assistente E
 
@@ -89,12 +114,14 @@ O painel envia para a IA só números agregados da loja (faturamento, grupos de 
 
 | Parte | Situação |
 |---|---|
-| Telas, cálculos, níveis de acesso | Prontos e testados com dados fictícios |
-| Leitura do XML da NF-e | Pronta (sem DTD, limite de tamanho, confere por código de barras) |
+| Servidor, banco, login, lojas, pessoas e registro | Pronto |
+| As 34 telas gravando no banco, com permissão conferida no servidor | Pronto |
+| Importação por planilha e leitura do XML da NF-e | Pronto |
+| WhatsApp e e-mail | Um clique por pessoa: a mensagem abre pronta. Envio automático depende da API oficial do WhatsApp e de um serviço de e-mail |
+| Anúncios (Meta e Google) | Pela planilha do gerenciador. Leitura automática depende do acesso às contas |
+| Pedidos da loja virtual | Por planilha ou lançados na tela. Entrada automática depende da chave da plataforma |
+| Assistente E | Responde com as contas do sistema. Conversa livre com IA depende da chave da Anthropic |
 | Simulação da reforma tributária | Pronta, com as datas e alíquotas conferidas em 23/12/2026 e a fonte de cada uma |
-| Assistente E com IA | Função pronta, desligada até a chave ser configurada |
-| Integrações (Meta, Google, plataforma, WhatsApp, e-mail, emissor) | Simuladas; conectadas na implantação de cada cliente |
-| Banco de dados e login | Navegador (demonstração); em produção, banco com regra de acesso no servidor |
 
 O que vem a seguir, em ordem: [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -103,13 +130,13 @@ O que vem a seguir, em ordem: [docs/ROADMAP.md](docs/ROADMAP.md).
 | Documento | Conteúdo |
 |---|---|
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Como o código está organizado e por quê |
-| [docs/ACESSO.md](docs/ACESSO.md) | Planos, cargos e a regra de acesso no banco para produção |
+| [docs/ACESSO.md](docs/ACESSO.md) | Planos, cargos e como o servidor aplica a regra |
 | [docs/REFORMA-TRIBUTARIA.md](docs/REFORMA-TRIBUTARIA.md) | O que a tela de impostos afirma e de onde vem cada dado |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Próximas etapas |
 
 ## Tecnologia
 
-React 18 · TypeScript (strict) · Vite · CSS próprio · gráficos em SVG próprios · Vitest · Vercel Functions · Claude API
+React 18 · TypeScript (strict) · Vite · CSS próprio · gráficos em SVG próprios · Vitest · Vercel Functions · Postgres (Neon) · Claude API
 
 ---
 
